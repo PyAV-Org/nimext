@@ -1677,9 +1677,9 @@ proc valueEdits(m: Module; classes, finals: HashSet[string]): seq[Edit] =
                     n[^1].len == 0: written(n[^2], n[^1])
                else: ""
       if n[^2].kind == nkBracketExpr and n[^2].len > 0 and n[^2][0].kind == nkIdent and
-          n[^2][0].ident.s == "array" and n[^1].kind == nkBracket:
+          n[^2][0].ident.s == "array" and n[^1].kind in {nkBracket, nkTableConstr}:
         # (`let a: array[2, T] = [x, y]`: Nim's array, as declared, in a
-        # `{.def.}` proc too)
+        # `{.def.}` proc too; so `{k: v}`, Nim's array of pairs, no dict)
         for c in n[^1]: walk(c, false)
       elif not emptyList(n[^1], target): walk(n[^1], false)
     of nkVarTuple:

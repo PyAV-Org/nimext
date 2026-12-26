@@ -227,3 +227,21 @@ proc pairsLit*(k: int): string {.def.} =
   var s = ""
   for (name, xs) in all: s.add name & $xs.len
   s
+
+# `xs[^k] = v` of items that hold strings: the seq's own copy of them, those
+# it had released; and of an array's item.
+proc backAssign*(k: int): string {.def.} =
+  var pts = @[Plain(name: "a", w: 1.0), Plain(name: "b", w: 2.0, tags: @["t"])]
+  let last = pts[^1]
+  pts[^2] = last
+  pts[^1].name.add $k
+  pts[^1].tags.add "u"
+  var ts = @[("x", 1), ("y", 2)]
+  ts[^2] = ts[^1]
+  ts[^1] = ("z" & $k, 3)
+  var arr: array[3, int] = [1, 2, 3]
+  arr[^1] = arr[^3] + k
+  var names: array[2, string] = ["p", "q"]
+  names[^1] = names[^2] & $k
+  pts[0].name & $pts[0].tags.len & pts[1].name & $pts[1].tags.len & ts[0][0] & ts[1][0] &
+    $arr[^1] & names[1]

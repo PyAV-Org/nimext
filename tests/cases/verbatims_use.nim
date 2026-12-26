@@ -3,10 +3,7 @@
 from verbatims import ntc_verb_pair, ntc_verb_sum, NTC_VERB_BITS
 
 proc total(a, b: cint): cint {.def.} =
-  var p: ntc_verb_pair
-  p.a = a
-  p.b = b
-  return ntc_verb_sum(p)
+  return ntc_verb_sum(ntc_verb_pair(a: a, b: b))
 
 proc swapped(a, b: cint): (cint, cint) {.def.} =
   var p = ntc_verb_pair(a: a, b: b)

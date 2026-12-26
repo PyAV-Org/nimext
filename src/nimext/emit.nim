@@ -180,6 +180,7 @@ type
     strLits: Table[string, string]  ## a Nim string literal's C, by its text
     constDefs: seq[string]
     seqInits: seq[string]   ## what a constant seq's block needs as the module starts
+    constSeqs: Table[string, string]   ## a constant seq's block, by its text
     procNames: Table[int, string]   ## a proc's C name, by symbol id
     typeNames: Table[int, string]   ## a struct's C name, by type id
     typeShapes: Table[string, string]   ## an object's struct by its name and fields
@@ -213,6 +214,8 @@ type
     orNone: HashSet[(int, string)]   ## its `OrNone[T]` parameters: see `findOrNone`
     sourceLines: Table[string, seq[string]]   ## (see `pushedHeader`)
     verbatims: Table[(string, int), string]   ## a push's C code: see `verbatimOf`
+    headerAt: Table[string, (string, int)]
+      ## of a header or C code that a push names, the push's file and line
     docs: Table[int, string]        ## each proc's doc comment, by its line
     innerOf: Table[int, PSym]       ## the proc a nested one is defined in
     nestedOf: Table[int, PSym]      ## and of a closure, which takes its env
@@ -395,13 +398,28 @@ proc verbatimOf(e: var Emitter; path: string; at: int): string =
   result = result.dedent.strip(chars = {'\n', '\r'})
   e.verbatims[key] = result
 
-proc pushedHeader(e: var Emitter; s: PSym): string =
-  ## The header of a `{.push header: "h", importc.}` that `s` is declared
-  ## in, or "": Nim's `push` marks procs, not types, but a type there is C's.
-  ## One with `verbatim: "code"` has its C code too, after a '\1': what
-  ## Cython's `cdef extern from *` has in its string, with or without a
-  ## header. (A file the check did not read, as the check read it: one of
-  ## Nim's.)
+proc isPush(line: string): bool =
+  ## Whether a source line starts a push of C's declarations: one with
+  ## `importc` and a header or `verbatim` code.
+  let l = line.strip
+  l.startsWith("{.push") and "importc" in l and ("header:" in l or "verbatim:" in l)
+
+proc pushText(e: var Emitter; path: string; at: int): string =
+  ## What the push at line `at` (from 0) of `path` names: its header, and
+  ## after a '\1' its `verbatim` code, if it has one.
+  let l = e.sourceLines[path][at].strip
+  let code = l.find("verbatim:")
+  # (a header named before the code, not a word of the code)
+  let named = l.find("header:")
+  if named >= 0 and (code < 0 or named < code):
+    let a = l.find('"', named)
+    let b = if a >= 0: l.find('"', a + 1) else: -1
+    if b > a: result = l[a + 1 ..< b]
+  if code >= 0: result.add "\1" & e.verbatimOf(path, at)
+
+proc pushedAt(e: var Emitter; s: PSym): (string, int) =
+  ## The source file and the line (from 0) of the push of C's declarations
+  ## that `s` is declared in; a line of -1 if it is in none.
   var path = toFullPath(e.conf, s.info.fileIndex)
   var line = s.info.line.int
   if path in e.lines and line in 1 .. e.lines[path].len:
@@ -411,21 +429,20 @@ proc pushedHeader(e: var Emitter; s: PSym): string =
   let lines = e.sourceLines[path]
   var i = min(line - 2, lines.len - 1)
   while i >= 0:
-    let l = lines[i].strip
-    if l.startsWith("{.pop") : return ""
-    if l.startsWith("{.push") and "importc" in l and
-        ("header:" in l or "verbatim:" in l):
-      let code = l.find("verbatim:")
-      # (a header named before the code, not a word of the code)
-      let named = l.find("header:")
-      if named >= 0 and (code < 0 or named < code):
-        let a = l.find('"', named)
-        let b = if a >= 0: l.find('"', a + 1) else: -1
-        if b > a: result = l[a + 1 ..< b]
-      if code >= 0: result.add "\1" & e.verbatimOf(path, i)
-      return
+    if lines[i].strip.startsWith("{.pop"): break
+    if isPush(lines[i]): return (path, i)
     dec i
-  ""
+  (path, -1)
+
+proc pushedHeader(e: var Emitter; s: PSym): string =
+  ## The header of a `{.push header: "h", importc.}` that `s` is declared
+  ## in, or "": Nim's `push` marks procs, not types, but a type there is C's.
+  ## One with `verbatim: "code"` has its C code too, after a '\1': what
+  ## Cython's `cdef extern from *` has in its string, with or without a
+  ## header. (A file the check did not read, as the check read it: one of
+  ## Nim's.)
+  let (path, at) = e.pushedAt(s)
+  if at < 0: "" else: e.pushText(path, at)
 
 proc sourceLine(e: var Emitter; info: TLineInfo): int =
   ## The line of the source that `info`, of the checker's copy, is from.
@@ -509,10 +526,12 @@ proc findOrNone(e: var Emitter; source: PNode) =
   else:
     for i in 0 ..< source.safeLen: e.findOrNone(source[i])
 
+proc addInclude(e: var Emitter; h: string)
 proc addHeader(e: var Emitter; s: PSym) =
   ## The header that declares an `importc` symbol, included once (as Nim
   ## includes it: a name in "" or <> is used as it is), or the header of
   ## the `{.push header: h.}` it is in.
+  let before = e.headers.len
   var h = ""
   if s.annex != nil and s.annex.path != nil and
       s.annex.path.kind in {nkStrLit .. nkTripleStrLit}:
@@ -545,17 +564,72 @@ proc addHeader(e: var Emitter; s: PSym) =
   elif cut >= 0:
     code = h[cut .. ^1]
     h = h[0 ..< cut]
+  # (C's own `#include` lines, as Nim takes a header too: each of them)
+  e.addInclude(h)
+  if code.len > 1 and code notin e.headers: e.headers.add code
+  if e.headers.len > before and (s.annex == nil or s.annex.kind != libDynamic):
+    # (where the push that names them is: see `orderHeaders`)
+    let (path, at) = e.pushedAt(s)
+    if at >= 0:
+      for k in before ..< e.headers.len: e.headerAt[e.headers[k]] = (path, at)
+
+proc addInclude(e: var Emitter; h: string) =
+  ## A header, by its name or its `#include` lines: among the module's, once.
+  if h.len == 0 or h == "*": return
   if h.strip.startsWith("#include"):
-    # (C's own lines, as Nim takes a header too: each of them)
     for line in h.splitLines:
       let inc = line.strip
       if inc.startsWith("#include"):
         let name = inc["#include".len .. ^1].strip
         if name notin e.headers: e.headers.add name
-  elif h.len > 0 and h != "*":
+  else:
     let inc = if h[0] in {'"', '<'}: h else: "\"" & h & "\""
     if inc notin e.headers: e.headers.add inc
-  if code.len > 1 and code notin e.headers: e.headers.add code
+
+proc orderHeaders(e: var Emitter) =
+  ## The headers and `verbatim` code of a file's pushes, in the order the
+  ## file has them, where the module first uses one of them: C code may
+  ## need what an earlier push of its file defines. A file that the module
+  ## uses a push of, and the module's own, has all of its `verbatim` code
+  ## written, as Cython writes an `extern` block's that nothing reads.
+  var files: seq[string]
+  for h in e.headers:
+    if h in e.headerAt and e.headerAt[h][0] notin files: files.add e.headerAt[h][0]
+  if e.ownFile in e.sourceLines and e.ownFile notin files: files.add e.ownFile
+  for path in files:
+    let lines = e.sourceLines[path]
+    var hasCode = false
+    for i in 0 ..< lines.len:
+      if isPush(lines[i]) and "verbatim:" in lines[i]: hasCode = true
+    if not hasCode: continue
+    # (this file's, taken out, and put back in its order with the rest of
+    # its code)
+    var first = e.headers.len
+    var mine: seq[(int, string)]
+    var rest: seq[string]
+    for k, h in e.headers:
+      if h in e.headerAt and e.headerAt[h][0] == path:
+        first = min(first, rest.len)
+        mine.add (e.headerAt[h][1], h)
+      else: rest.add h
+    first = min(first, rest.len)
+    e.headers = rest
+    let mark = e.headers.len
+    for i in 0 ..< lines.len:
+      if not isPush(lines[i]) or "verbatim:" notin lines[i]: continue
+      var used = false
+      for (at, h) in mine:
+        if at == i: used = true
+      if used: continue
+      let text = e.pushText(path, i)
+      let cut = text.find('\1')
+      let before = e.headers.len
+      e.addInclude(text[0 ..< cut])
+      if text.len > cut + 1 and text[cut .. ^1] notin e.headers: e.headers.add text[cut .. ^1]
+      for k in before ..< e.headers.len: mine.add (i, e.headers[k])
+    e.headers.setLen mark
+    mine.sort(proc (a, b: (int, string)): int = cmp(a[0], b[0]))   # (stable)
+    for k, it in mine: e.headers.insert(it[1], first + k)
 
 proc fnRaises(t: PType): bool =
   ## Whether a call through the C function pointer type `t` may raise: one
@@ -1641,9 +1715,9 @@ proc packTuple(e: var Emitter; vals: seq[string]; n: PNode): string =
 proc indexKey(e: var Emitter; n: PNode): string
 
 proc constItems(n: PNode): PNode =
-  ## The literal of the constant array or seq that `n` reads (`primes`,
-  ## through Nim's conversions), or `n` itself, a literal of C values (a
-  ## `seq` Nim made at compile time, `sorted([3, 1, 2])`); else nil.
+  ## The literal of the constant array that `n` reads (`primes`, through
+  ## Nim's conversions), or `n` itself, a literal of C values; else nil.
+  ## (A constant seq is a seq, of the module's own: see `constSeq`.)
   var x = n
   while x.kind in {nkHiddenStdConv, nkHiddenSubConv, nkConv, nkHiddenDeref} and
       x.len >= 1:
@@ -1653,7 +1727,7 @@ proc constItems(n: PNode): PNode =
     x = x.sym.astdef
     while x.kind in {nkHiddenStdConv, nkHiddenSubConv, nkConv} and x.len == 2: x = x[1]
   if x.kind == nkBracket and x.typ != nil and not isPy(x.typ) and
-      x.typ.skipTypes({tyGenericInst, tyAlias}).kind in {tyArray, tySequence}:
+      x.typ.skipTypes({tyGenericInst, tyAlias}).kind == tyArray:
     return x
   nil
 
@@ -2828,7 +2902,11 @@ proc constSeq(e: var Emitter; lit: PNode; n: PNode): string =
   let ct = e.cType(seqItem(lit.typ), n)
   # (its items' size, which a copy of it keeps: see `__ntc_seq_dup`)
   let isz = e.itemSize(lit.typ, n)
+  # (one block for each such seq, however often the module reads it)
+  let key = ct & " " & isz & " {" & items.join(", ") & "}"
+  if key in e.constSeqs: return "{" & $lit.len & ", &" & e.constSeqs[key] & ".h}"
   let name = "__ntc_cs" & $e.globals.len & "_" & mangle(e.modName)
+  e.constSeqs[key] = name
   let late = isz.startsWith("__NTC_ELEM_OF(")
   e.globals.add "static struct { __ntc_seqp h; " & ct & " d[" & $lit.len & "]; } " & name &
     " = {{{" & $lit.len & ", " & (if late: "0" else: isz) & "}}, {" & items.join(", ") & "}};"
@@ -2911,6 +2989,32 @@ proc nimvmElse(n: PNode): PNode =
 proc seqDepth(t: PType): int =
   ## How many seqs deep `t` is: a string's 1, a `seq[string]`'s 2.
   if not isCSeq(t): 0 elif isNStr(t): 1 else: 1 + seqDepth(seqItem(t))
+
+proc seqOfItems(e: var Emitter; lit: PNode; st: PType; n: PNode): string =
+  ## A seq of the type `st` made of the items of the literal `lit`, as
+  ## `@[a, b]` makes it: the statement's, see `seqVar`.
+  let ct = e.cType(seqItem(st), n)
+  let r = e.seqVar
+  if ownsSeqs(st) or ownsObjs(st):
+    # (each item put as it is made: a copy of a literal's, or the one
+    # made here, taken over; an object, a reference of its own)
+    e.chk("__ntc_seq_new(&" & r & ", " & $lit.len & ", " & e.itemSize(st, n) & ") < 0", n)
+    for i, it in lit: e.putItem("__NTC_ITEMS(" & ct & ", " & r & ")[" & $i & "]", st, it)
+  elif lit.len > 0 and e.ownsItems(seqItem(st)):
+    # (tuples or objects that hold strings, seqs or objects: the seq's
+    # own copy of each, which it frees, as `add` gives it)
+    e.chk("__ntc_seq_new(&" & r & ", " & $lit.len & ", " & e.itemSize(st, n) & ") < 0", n)
+    let v = e.cVar(ct)
+    for i, it in lit:
+      e.ln v & " = " & e.expr(it) & ";"
+      e.chk(e.elemOps(seqItem(st), n) & "_dup(&__NTC_ITEMS(" & ct & ", " & r & ")[" &
+        $i & "], &" & v & ") < 0", n)
+  else:
+    var items: seq[string]
+    for it in lit: items.add e.expr(it)
+    e.chk("__ntc_seq_new(&" & r & ", " & $items.len & ", sizeof(" & ct & ")) < 0", n)
+    for i, it in items: e.ln "__NTC_ITEMS(" & ct & ", " & r & ")[" & $i & "] = " & it & ";"
+  r
 
 proc seqCall(e: var Emitter; n: PNode; s: PSym): (bool, string) =
   ## A call of system's procs of seqs of C values (`newSeq[int](n)`, `==`,
@@ -3025,6 +3129,10 @@ proc seqCall(e: var Emitter; n: PNode; s: PSym): (bool, string) =
           elif ownsObjs(st):
             # (a reference of its own, the one it had given back)
             e.ln "__NTC_SET(" & at & ", Py_XNewRef(" & e.obj(n[3]) & "));"
+          elif e.ownsItems(seqItem(st)):
+            # (a tuple or an object that holds strings, seqs or objects: a
+            # copy of them, those it had released, as `xs[i] = v` has it)
+            e.assignInto(at, seqItem(st), n[3])
           else: e.ln at & " = " & e.expr(n[3]) & ";"
           return (true, "")
         # (Nim's `var` of an item: its address; an object's is the object,
@@ -3390,28 +3498,10 @@ proc magicCall(e: var Emitter; n: PNode; m: TMagic): string =
     of mArrToSeq:
       var lit = n[1]
       while lit.kind in {nkHiddenStdConv, nkHiddenSubConv, nkConv} and lit.len == 2: lit = lit[1]
+      if lit.kind == nkBracket: return e.seqOfItems(lit, st, n)
       let ct = e.cType(seqItem(st), n)
       let r = e.seqVar
-      if lit.kind == nkBracket and (ownsSeqs(st) or ownsObjs(st)):
-        # (each item put as it is made: a copy of a literal's, or the one
-        # made here, taken over; an object, a reference of its own)
-        e.chk("__ntc_seq_new(&" & r & ", " & $lit.len & ", " & e.itemSize(st, n) & ") < 0", n)
-        for i, it in lit: e.putItem("__NTC_ITEMS(" & ct & ", " & r & ")[" & $i & "]", st, it)
-      elif lit.kind == nkBracket and lit.len > 0 and e.ownsItems(seqItem(st)):
-        # (tuples or objects that hold strings, seqs or objects: the seq's
-        # own copy of each, which it frees, as `add` gives it)
-        e.chk("__ntc_seq_new(&" & r & ", " & $lit.len & ", " & e.itemSize(st, n) & ") < 0", n)
-        let v = e.cVar(ct)
-        for i, it in lit:
-          e.ln v & " = " & e.expr(it) & ";"
-          e.chk(e.elemOps(seqItem(st), n) & "_dup(&__NTC_ITEMS(" & ct & ", " & r & ")[" &
-            $i & "], &" & v & ") < 0", n)
-      elif lit.kind == nkBracket:
-        var items: seq[string]
-        for it in lit: items.add e.expr(it)
-        e.chk("__ntc_seq_new(&" & r & ", " & $items.len & ", sizeof(" & ct & ")) < 0", n)
-        for i, it in items: e.ln "__NTC_ITEMS(" & ct & ", " & r & ")[" & $i & "] = " & it & ";"
-      else:
+      block:
         let a = lit.typ.skipTypes(abstractVar + {tyGenericInst, tyAlias})
         if a.kind != tyArray: e.fail(n, "`@` of a `" & typeToString(a) & "` is not done yet")
         let len = e.arrayLen(a, n)
@@ -5763,16 +5853,20 @@ proc callProc(e: var Emitter; n: PNode; s: PSym): string =
       else: e.ln "PyErr_SetObject(PyExc_AssertionError, " & e.konst('s', msg) & ");"
       e.ln e.failGoto(n) & ";"
       return ""
-    if s.name.s == "[]" and n.len == 3 and isBackwards(n[2]) and
-        (n[1].typ.skipTypes(abstractVar + {tyGenericInst, tyAlias}).kind == tyArray or
-         constItems(n[1]) != nil):
-      # (`a[^k]` of an array, or a constant seq: its item `len - k`, its
-      # address as Nim's `var`)
+    if (s.name.s == "[]" and n.len == 3 or s.name.s == "[]=" and n.len == 4) and
+        isBackwards(n[2]) and
+        n[1].typ.skipTypes(abstractVar + {tyGenericInst, tyAlias}).kind == tyArray:
+      # (`a[^k]` of an array: its item `len - k`, its address as Nim's
+      # `var`; `a[^k] = v` puts it there)
       let (lo, hi) = e.arrayBounds(n[1])
       var arr = n[1]
       if arr.kind == nkHiddenAddr: arr = arr[0]
       while arr.kind in {nkHiddenStdConv, nkHiddenSubConv} and arr.len == 2: arr = arr[1]
       let at = $(hi - lo + 1) & " - (" & e.expr(backwardsOf(n[2])) & ")"
+      if s.name.s == "[]=":
+        let item = n[1].typ.skipTypes(abstractVar + {tyGenericInst, tyAlias}).elementType
+        e.assignInto("(" & e.expr(arr) & ")[" & at & "]", item, n[3])
+        return ""
       return (if n.typ.kind == tyVar: "(&(" & e.expr(arr) & ")[" & at & "])"
               else: "(" & e.expr(arr) & ")[" & at & "]")
     if s.name.s == "[]" and n.len == 3 and isPy(n[1].typ) and isPy(n.typ):
@@ -6507,8 +6601,14 @@ proc exprRaw(e: var Emitter; n: PNode): string =
       var vals: seq[string]
       for it in n: vals.add e.obj(it)
       return e.packTuple(vals, n)
-    # (an array's items: a compound literal, which C copies from; so too a
-    # constant seq's, as Nim made it at compile time)
+    if a.kind == tySequence:
+      # (a seq that Nim made when compiling, a `const`'s: the module's own,
+      # which no one owns, as a string literal is; or, of items that are
+      # no constants of C's, one made here)
+      let made = e.constSeq(n, n)
+      if made.len > 0: return "((__ntc_seq)" & made & ")"
+      return e.seqOfItems(n, n.typ, n)
+    # (an array's items: a compound literal, which C copies from)
     proc item(e: var Emitter; it: PNode): string =
       # (an array item of an array, `[[1, 2], [3, 4]]`: its own braces, as
       # C initializes a row; a compound literal there would be a pointer)
@@ -6527,10 +6627,6 @@ proc exprRaw(e: var Emitter; n: PNode): string =
       else: e.expr(it)
     var items: seq[string]
     for it in n: items.add e.item(it)
-    if a.kind == tySequence:
-      if n.len == 0: e.fail(n, "an empty constant seq is not done yet")
-      return "((" & e.decl(a.elementType, "", n).strip & " [" & $n.len & "]){" &
-        items.join(", ") & "})"
     if n.len > arrayItemsMax and a.elementType.skipTypes({tyGenericInst, tyAlias}).kind != tyArray:
       # (a long constant's, `colors`' names: C's literal, which owns nothing)
       return "((" & e.decl(a.elementType, "", n).strip & " [" & $n.len & "]){" &
@@ -11175,6 +11271,7 @@ proc finish*(e: var Emitter): string =
   var o: seq[string]
   o.add "/* Generated by nimext from " & file & "; do not edit. */"
   o.add runtimeH
+  e.orderHeaders()
   for h in e.headers:
     # (a header, or the C code of a `verbatim` push: see `addHeader`)
     o.add (if h[0] == '\1': h[1 .. ^1] else: "#include " & h)

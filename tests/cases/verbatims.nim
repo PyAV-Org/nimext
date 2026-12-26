@@ -1,11 +1,15 @@
 # C code of the module's own, in a push's `verbatim`: Cython's
 # `cdef extern from *` with a string. What the push declares is that code's.
+# (code that declares nothing to Nim is written too, and each push's in
+# the order the file has them: the next one needs this one's type)
+{.push importc, verbatim: "typedef int ntc_verb_int;".}
+{.pop.}
+
 {.push importc, verbatim: """
     #include <stddef.h>
     #define NTC_VERB_SCALE 3
-    typedef struct ntc_verb_pair { int a; int b; } ntc_verb_pair;
+    typedef struct ntc_verb_pair { ntc_verb_int a; ntc_verb_int b; } ntc_verb_pair;
     typedef enum ntc_verb_mode { NTC_VERB_OFF, NTC_VERB_ON = 5 } ntc_verb_mode;
-    static inline int ntc_verb_sum(ntc_verb_pair p) { return p.a + p.b; }
     static int ntc_verb_count = 7;
 """.}
 
@@ -18,8 +22,14 @@ type ntc_verb_mode* = enum
 
 let NTC_VERB_SCALE*: cint
 var ntc_verb_count: cint
-proc ntc_verb_sum*(p: ntc_verb_pair): cint
 
+{.pop.}
+
+# (used by `verbatims_use` before the push of the type it takes)
+{.push importc, verbatim: """
+    static inline int ntc_verb_sum(ntc_verb_pair p) { return p.a + p.b; }
+""".}
+proc ntc_verb_sum*(p: ntc_verb_pair): cint
 {.pop.}
 
 # With a header too: its code comes after the header.

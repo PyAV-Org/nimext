@@ -21,4 +21,7 @@ for _ in range(200):
     assert m.fromLocal(4) == "x?y4x#y4", m.fromLocal(4)
     assert m.ofInts() == 3581 and m.ofTuples() == "a!1bb2c3a"
     assert m.ofObjects(2) == 10233 and m.ofSeqs() == 3122
+    # a constant seq as a whole: copied, passed, returned
+    assert m.wholeSeqs() == "44311c_add!c_add3four3ONEone7truetrue@[2, 3, 5]", m.wholeSeqs()
+    assert m.typedPairs(4) == "a2b1x4y5p1q1", m.typedPairs(4)
 print("ok")

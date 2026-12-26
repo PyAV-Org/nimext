@@ -85,4 +85,5 @@ print("objseqs: backwards indices checked")
 for _ in range(100):
     assert m.plains(4) == "c:4:0;r:2:2;r2:2:3;", m.plains(4)
     assert m.pairsLit(1) == "a!1b2c0", m.pairsLit(1)
+    assert m.backAssign(4) == "b1b42yz45p4", m.backAssign(4)
 print("objseqs: literals of holders checked")

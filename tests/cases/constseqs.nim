@@ -130,3 +130,41 @@ proc ofSeqs*(): int {.def.} =
   xs[0].add 7
   arr[1].add 8
   xs[0].len * 1000 + xs[1].len * 100 + arr[0].len * 10 + arr[1].len
+
+# A constant seq as a seq: a variable's copy of it, an argument, a result.
+const words = @["one", "two", "three"]
+const primes = @[2, 3, 5]
+const ops: seq[Entry] = @[("add", Fn(c: "c_add")), ("neg", Fn(c: "c_neg"))]
+var keptWords = words
+
+proc widths(xs: seq[string]): int =
+  for x in xs: result += x.len
+proc theWords(): seq[string] = words
+
+proc wholeSeqs*(): string {.def.} =
+  var w = words
+  w.add "four"
+  var p = primes
+  p.add 7
+  var o = ops
+  o[0].fn.c.add "!"
+  o.add ops[1]
+  keptWords[0] = w[^1]
+  var back = theWords()
+  back[0] = "ONE"
+  $w.len & $p.len & $primes.len & $widths(words) & o[0].fn.c & ops[0].fn.c & $o.len &
+    keptWords[0] & $keptWords.len & back[0] & words[0] & $(words & w).len &
+    $(words == theWords()) & $(5 in primes) & $primes
+
+# `{k: v}` declared an array is Nim's array of pairs, no dict of Python's.
+const sized: array[2, (string, seq[int])] = {"a": @[1, 2], "b": @[3]}
+
+proc typedPairs*(k: int): string {.def.} =
+  let local: array[2, (string, int)] = {"x": k, "y": k + 1}
+  var mine: array[2, (string, seq[int])] = {"p": @[k], "q": @[]}
+  mine[1][1].add k
+  var s = ""
+  for (name, xs) in sized: s.add name & $xs.len
+  for (name, n) in local: s.add name & $n
+  for (name, xs) in mine: s.add name & $xs.len
+  s
