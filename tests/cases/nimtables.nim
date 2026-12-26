@@ -267,3 +267,12 @@ proc tryLines*(text: string): seq[string] {.def.} =
   var held: Table[string, seq[string]]
   held["k"] = (try: linesOf(text) except IOError: @[])
   held["k"]
+
+proc tryUnpack*(a, b: string): string {.def.} =
+  # (a tuple unpacked from a `try` in parentheses, whose `except` leaves)
+  let (x, y) = (
+    try: (parsed(a), parsed(b))
+    except ValueError: return "bad"
+  )
+  let (p, q) = (try: (parsed(a) * 2, a & b) except ValueError: (0, "none"))
+  $(x + y) & ":" & $p & q

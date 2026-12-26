@@ -409,4 +409,5 @@ for _ in range(100):
     assert (m.enumCount(0), m.enumCount(5)) == (11, 21)
     assert (m.tryArg("7", "5"), m.tryArg("", "x"), m.tryArg("2", "")) == (775, 288, 318)
     assert m.tryLines("a\nb") == ["a", "b"] and m.tryLines("") == []
+    assert m.tryUnpack("7", "5") == "12:1475" and m.tryUnpack("7", "x") == "bad"
 print("nimtables: try values checked")

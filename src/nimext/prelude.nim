@@ -1926,13 +1926,16 @@ proc fstring(lit: NimNode): NimNode =
         let c = s[k]
         case c
         of '\'', '"':
-          # (what is quoted is not looked at: to the quote that closes it)
-          text.add c
-          inc k
-          while k < n and s[k] != c:
-            text.add s[k]
+          if c == '\'' and k > 0 and s[k - 1] in {'0' .. '9', 'a' .. 'z', 'A' .. 'Z', '_'}:
+            discard   # (a number's suffix, `1.5'f32`: no quote)
+          else:
+            # (what is quoted is not looked at: to the quote that closes it)
+            text.add c
             inc k
-          if k >= n: break
+            while k < n and s[k] != c:
+              text.add s[k]
+              inc k
+            if k >= n: break
         of '(', '[', '{': inc depth
         of ')', ']': dec depth
         of '}':

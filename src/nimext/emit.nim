@@ -4558,6 +4558,8 @@ proc format(e: var Emitter; n: PNode): string =
         let c = text[j]
         if quote != '\0':
           if c == quote: quote = '\0'
+        elif c == '\'' and text[j - 1] in {'0' .. '9', 'a' .. 'z', 'A' .. 'Z', '_'}:
+          discard   # (a number's suffix, `1.5'f32`: no quote)
         elif c in {'\'', '"'}: quote = c
         elif c in {'(', '['}: inc depth
         elif c == '{':

@@ -27,3 +27,4 @@ got = m.basics(42, "hi", 3.14159) + [m.viaPlain(7, "k")]
 assert len(got) == len(want), (len(got), len(want))
 for i, (g, w) in enumerate(zip(got, want)):
     assert g == w, (i, g, w)
+assert m.suffixed(150) == "pitch:1.5|151|x", m.suffixed(150)

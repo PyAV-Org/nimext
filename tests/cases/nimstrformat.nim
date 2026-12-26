@@ -33,3 +33,8 @@ proc plain(x: int, s: string): string =
   &"{s}:{x:03}:{x=}"
 
 proc viaPlain*(x: int, s: string): string {.def.} = plain(x, s)
+
+proc suffixed*(cents: int): string {.def.} =
+  # (a number's type suffix in an expression is no quote)
+  let s: string = &"pitch:{cents.float32 / 100.0'f32}|{cents + 1'i64}|{'x'}"
+  s

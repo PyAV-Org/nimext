@@ -1387,6 +1387,13 @@ proc unpackEdits(m: var Module) =
                 if v[i].len > 0: unpacked(v[i][^1])
             of nkStmtList, nkStmtListExpr, nkBlockExpr, nkBlockStmt:
               if v.len > 0: unpacked(v[^1])
+            of nkTryStmt:
+              # (a `try`'s value, and each `except`'s)
+              if v.len > 0: unpacked(v[0])
+              for i in 1 ..< v.len:
+                if v[i].kind == nkExceptBranch and v[i].len > 0: unpacked(v[i][^1])
+            of nkReturnStmt, nkRaiseStmt, nkBreakStmt, nkContinueStmt, nkDiscardStmt:
+              discard   # (a branch that gives no value: it leaves)
             else: at(v, text)
           unpacked(def[^1])
     for i in 0 ..< n.safeLen: walk(n[i])
