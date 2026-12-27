@@ -14,7 +14,7 @@ const infos = {
   "yy": Info(c: "Q"),
 }
 const listed = [("p", Info(c: "P", check: true)), ("q", Info(c: "Q"))]
-let names = {"a": 1, "b": 2}
+let names: PyDict = {"a": 1, "b": 2}
 
 var byName: Table[string, Info]
 
@@ -81,3 +81,24 @@ proc seqPairs*(k: int): string {.def.} =
   for i, (name, v) in xs.pairs:
     s.add $i & name & $v
   s
+
+# `{k: v}` outside a `def` proc is Nim's array of pairs; where a dict is
+# expected (a declared type, a result, a variable given it), a dict.
+proc attrs(tag: string; pairs: openArray[(string, string)]): string =
+  result = tag
+  for (k, v) in pairs: result.add " " & k & "=" & v
+
+let sizes = {"small": 1, "big": 9}
+var held: PyDict = {"k": 1}
+
+proc plainPairs(n: int): string =
+  let local = {"n": $n, "m": "x"}
+  attrs("a", {"id": "p" & $n, "w": "2"}) & attrs("b", local) & $local.len & $sizes[1][1]
+
+proc asDict(n: int): PyDict =
+  if n == 0: return {"zero": 0}
+  held = {"n": n}
+  {"n": n, "twice": n * 2}
+
+proc pairsOutside*(n: int): (string, PyDict, PyDict) {.def.} =
+  return (plainPairs(n), asDict(n), held)

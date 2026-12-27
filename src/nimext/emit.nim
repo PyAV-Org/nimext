@@ -10372,8 +10372,9 @@ proc box(e: var Emitter; t: PType; c: string; n: PNode): string =
       if item.kind == tyChar:
         # (a C string in an array: Python's str of it, to its NUL)
         return "PyUnicode_FromString((const char *)" & c & ")"
-      if kindOf(item) in {kInt, kFloat, kBool}:
-        # (Cython's: a list of the items)
+      if kindOf(item) in {kInt, kFloat, kBool, kTuple} or isNStr(item):
+        # (Cython's: a list of the items; of pairs, `{k: v}` that is Nim's,
+        # a list of tuples)
         let len = e.arrayLen(tt, n)
         let r = e.cVar("PyObject *")
         let i = e.cVar("Py_ssize_t")

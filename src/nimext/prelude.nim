@@ -581,6 +581,15 @@ macro pyListAs*(T: typedesc; lit: untyped): untyped =
     when `T` is PyList: `made`
     else: `lit`
 
+macro pyDictAs*(T: typedesc; lit: untyped): untyped =
+  ## `return {k: v}` or `x = {k: v}` outside a `{.def.}` proc, as the
+  ## checker writes it: Nim's array of pairs where `T` takes one, else
+  ## Python's literal, a dict.
+  let python = nnkPrefix.newTree(ident"@~", lit)
+  result = quote do:
+    when `T` is (array | openArray | seq): `lit`
+    else: `python`
+
 proc pyNimOnly*[T](t: typedesc[T]): bool {.compileTime.} =
   ## Whether a `T` holds a Nim object (a `Table` is one), of which Python
   ## has none: a literal of such is Nim's own, an array, where Python's

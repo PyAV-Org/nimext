@@ -14,4 +14,8 @@ for _ in range(100):
     assert m.tablePairs(4) == "a=x4b=yy56", m.tablePairs(4)
     assert m.orderedPairs(2) == "3threec32;1onec14;", m.orderedPairs(2)
     assert m.seqPairs(1) == "0a11b20a11b2", m.seqPairs(1)
+# `{k: v}` outside a `def` proc
+assert m.pairsOutside(3) == ("a id=p3 w=2b n=3 m=x29", {"n": 3, "twice": 6}, {"n": 3}), m.pairsOutside(3)
+assert m.pairsOutside(0)[1] == {"zero": 0}
+assert m.sizes == [("small", 1), ("big", 9)]   # (the module's attribute: a list of the pairs)
 print("ok")

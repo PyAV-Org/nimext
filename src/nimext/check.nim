@@ -1418,10 +1418,14 @@ proc valueEdits(m: Module; classes, finals: HashSet[string]): seq[Edit] =
   var inDef = false   # (in a `{.def.}` proc's body)
   proc comprehension(n: PNode): bool =
     n.len == 1 and n[0].kind == nkForStmt
-  proc literal(n: PNode) =
+  proc literal(n: PNode; typed = false) =
     # `{a, b}` and the comprehensions are Python's: see `@~` in prelude.nim; and
-    # `[a, b]` in a `{.def.}` proc (elsewhere, Nim's array).
+    # `[a, b]` and `{k: v}` in a `{.def.}` proc. Elsewhere they are Nim's: an
+    # array, and an array of pairs. (`{:}` is an empty dict wherever it is;
+    # a `{k: v}` that a declaration of a type is given, `typed`, is what
+    # the type takes.)
     if n.kind == nkBracket and not inDef and not comprehension(n): return
+    if n.kind == nkTableConstr and n.len > 0 and not inDef and not typed: return
     let (l, c) = (lineOf(n), colOf(n) - 1)
     if l notin 1 .. m.lines.len or c < 0 or c >= m.lines[l - 1].len or
         m.lines[l - 1][c] notin {'[', '{', '('}:
@@ -1495,6 +1499,15 @@ proc valueEdits(m: Module; classes, finals: HashSet[string]): seq[Edit] =
       if stop[0] > 0:
         edits.add (l, c, 0, "pyListAs(" & target & ", ")
         edits.add (stop[0], stop[1] + 1, 0, ")")
+    elif n.kind == nkTableConstr and n.len > 0 and target.len > 0 and not inDef and
+        textAt(n, "{"):
+      # (`return {k: v}` outside a `{.def.}` proc: a dict where one is
+      # expected, else Nim's pairs: see `pyDictAs` in prelude.nim)
+      let (l, c) = (lineOf(n), colOf(n) - 1)
+      let stop = closing(m.lines, l, c)
+      if stop[0] > 0:
+        edits.add (l, c, 0, "pyDictAs(" & target & ", ")
+        edits.add (stop[0], stop[1] + 1, 0, ")")
   # An `if` that is a proc's value (its last statement, with an `else`):
   # each branch's value is the result, and is read as one that `return`
   # gives is. (To Nim alone the branches must agree with each other: a
@@ -1538,13 +1551,14 @@ proc valueEdits(m: Module; classes, finals: HashSet[string]): seq[Edit] =
               for branch in v: gather(branch[^1])
           elif v.kind in {nkReturnStmt, nkRaiseStmt}: discard
           elif v.kind in {nkIdent, nkCall, nkDotExpr, nkBracketExpr,
-              nkNilLit, nkObjConstr, nkBracket, nkPar, nkTupleConstr,
+              nkNilLit, nkObjConstr, nkBracket, nkTableConstr, nkPar, nkTupleConstr,
               nkCast, nkPrefix, nkAccQuoted, nkCharLit .. nkTripleStrLit}:
             found.add v
           else: plain = false
-        if last.kind == nkBracket:
+        if last.kind in {nkBracket, nkTableConstr}:
           # (`[a, b]`, the proc's value: the list it gives, where one is,
-          # which the bracket's own walk makes; see `emptyList`)
+          # which the bracket's own walk makes; see `emptyList`. So `{k: v}`:
+          # the dict it gives, where one is)
           tailValues.add last
         if plain: gather(last)
         if plain:
@@ -1620,7 +1634,8 @@ proc valueEdits(m: Module; classes, finals: HashSet[string]): seq[Edit] =
       for i in 0 ..< n.len - 1: walk(n[i], inType)
       let target =
         if n.kind == nkReturnStmt: "typeof(result)"
-        elif n[^1].kind == nkBracket and n[^1].len == 0 and
+        elif (n[^1].kind == nkBracket and n[^1].len == 0 or
+            n[^1].kind == nkTableConstr and n[^1].len > 0) and
             written(n[0], n[^1]).len > 0:
           "typeof(" & written(n[0], n[^1]) & ")"
         else: ""
@@ -1687,6 +1702,10 @@ proc valueEdits(m: Module; classes, finals: HashSet[string]): seq[Edit] =
           n[^2][0].ident.s == "array" and n[^1].kind in {nkBracket, nkTableConstr}:
         # (`let a: array[2, T] = [x, y]`: Nim's array, as declared, in a
         # `{.def.}` proc too; so `{k: v}`, Nim's array of pairs, no dict)
+        for c in n[^1]: walk(c, false)
+      elif n[^2].kind != nkEmpty and n[^1].kind == nkTableConstr:
+        # (`var d: PyDict = {k: v}`: what its type takes, wherever it is)
+        literal(n[^1], typed = true)
         for c in n[^1]: walk(c, false)
       elif not emptyList(n[^1], target): walk(n[^1], false)
     of nkVarTuple:

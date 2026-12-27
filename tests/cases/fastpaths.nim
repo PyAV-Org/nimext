@@ -340,7 +340,7 @@ type Shelf* = ref object of RootObj
 proc get(self: Shelf, key: PyObject): PyObject {.def.} = "shelf"
 type Drawer* = ref object of RootObj
 proc get(self: Drawer, key: PyObject, default: PyObject = nil): PyObject {.def.} = "drawer"
-let sizes = {"a": (1, 2, "x")}
+let sizes: PyDict = {"a": (1, 2, "x")}
 proc sizeOf(k: PyObject): PyObject {.def.} =
   let (n, w, name) = sizes.get(k, (nil, nil, nil))
   (n, w, name)
