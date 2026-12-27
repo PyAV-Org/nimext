@@ -2528,6 +2528,20 @@ proc seqAt(e: var Emitter; s, i: string; t: PType; n: PNode): string =
   e.chk(k & " < 0", n)
   "__NTC_ITEMS(" & e.cType(seqItem(t), n) & ", " & s & ")[" & k & "]"
 
+proc seqHelpers(e: var Emitter; t: PType; n: PNode): string
+
+proc fieldEq(e: var Emitter; a, b: string; t: PType; n: PNode): string =
+  ## C's test that `a` and `b`, of the type `t`, are equal, as Nim's `==`.
+  let tt = t.skipTypes(abstractRange + {tyGenericInst, tyAlias})
+  if isNStr(t): return "__ntc_nstr_eq(" & a & ", " & b & ")"
+  if tt.kind == tySequence:
+    return "__ntc_seqeq_" & e.seqHelpers(t, n) & "(" & a & ", " & b & ")"
+  if tt.kind != tyTuple: return a & " == " & b
+  var parts: seq[string]
+  for i in 0 ..< tt.kidsLen:
+    parts.add "(" & e.fieldEq(a & ".f" & $i, b & ".f" & $i, tt[i], n) & ")"
+  if parts.len == 0: "1" else: parts.join(" && ")
+
 proc seqHelpers(e: var Emitter; t: PType; n: PNode): string =
   ## The C functions of a seq of `t`'s items: a list of them for Python and
   ## one back, `==`, `contains` and `$`, as Nim's. Their names' end.
@@ -2545,17 +2559,14 @@ proc seqHelpers(e: var Emitter; t: PType; n: PNode): string =
   # object, Python's, which may fail: -1)
   let inner = if owns and not isNStr(item): e.seqHelpers(item, n) else: ""
   let fallible = holdsObjs(t)
-  proc cEq(a, b: string; t: PType): string =
-    # (C's `==`; of a tuple, each field's, as Nim's `==` of tuples)
-    let tt = t.skipTypes(abstractRange + {tyGenericInst, tyAlias})
-    if tt.kind != tyTuple: return a & " == " & b
-    var parts: seq[string]
-    for i in 0 ..< tt.kidsLen:
-      parts.add "(" & cEq(a & ".f" & $i, b & ".f" & $i, tt[i]) & ")"
-    if parts.len == 0: "1" else: parts.join(" && ")
+  # (C's `==`; of a tuple, each field's, as Nim's `==` of tuples: of a
+  # field that is a string or a seq, its helper's)
+  let plainEq = if not objs and not owns:
+                  [e.fieldEq("\1", "\2", item, n)]
+                else: [""]
   proc same(a, b: string): string =
     if objs: "__ntc_cmp_bool(" & a & ", " & b & ", Py_EQ)"
-    elif not owns: cEq(a, b, item)
+    elif not owns: plainEq[0].replace("\1", a).replace("\2", b)
     elif isNStr(item): "__ntc_nstr_eq(" & a & ", " & b & ")"
     else: "__ntc_seqeq_" & inner & "(" & a & ", " & b & ")"
   proc test(c: string; yes: string): string =

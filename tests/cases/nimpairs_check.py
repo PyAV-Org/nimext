@@ -18,4 +18,5 @@ for _ in range(100):
 assert m.pairsOutside(3) == ("a id=p3 w=2b n=3 m=x29", {"n": 3, "twice": 6}, {"n": 3}), m.pairsOutside(3)
 assert m.pairsOutside(0)[1] == {"zero": 0}
 assert m.sizes == [("small", 1), ("big", 9)]   # (the module's attribute: a list of the pairs)
+assert (m.strPairFind("c"), m.strPairFind("z")) == ("d", "true")
 print("ok")

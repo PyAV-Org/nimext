@@ -1745,7 +1745,17 @@ proc valueEdits(m: Module; classes, finals: HashSet[string]): seq[Edit] =
         for c in n[^1]: walk(c, false)
       elif n[^2].kind != nkEmpty and n[^1].kind == nkTableConstr:
         # (`var d: PyDict = {k: v}`: what its type takes, wherever it is)
-        literal(n[^1], typed = true)
+        # (by the type it names: one that is an array's, or an
+        # `openArray`, takes Nim's pairs; see `pyDictAs` in prelude.nim)
+        let ty = written(n[^2], n[^1])
+        let (l, c) = (lineOf(n[^1]), colOf(n[^1]) - 1)
+        let stop = if ty.len > 0 and n[^1].len > 0 and textAt(n[^1], "{"):
+                     closing(m.lines, l, c)
+                   else: (0, 0)
+        if stop[0] > 0:
+          edits.add (l, c, 0, "pyDictAs(" & ty & ", ")
+          edits.add (stop[0], stop[1] + 1, 0, ")")
+        else: literal(n[^1], typed = true)
         inc pyLits
         for c in n[^1]: walk(c, false)
         dec pyLits

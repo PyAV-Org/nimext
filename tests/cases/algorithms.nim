@@ -61,3 +61,21 @@ proc downSorted(xs: PyObject): PyList {.def.} =
 proc cmpSorted(xs: PyObject): PyList {.def.} = sorted(xs, cmp)
 proc cmps(a, b: PyObject; i, j: int; x, y: float): PyTuple {.def.} =
   (cmp(a, b), cmp(i, j), cmp(x, y), cmp(j, i))
+
+# Of a list of a class's objects, a comparison of two of the class: a proc
+# of the module's and a lambda.
+type Ranked* = ref object of RootObj
+  n: int
+proc `=init`(self: Ranked; n: int) = self.n = n
+proc byRank(a, b: Ranked): int = a.n - b.n
+proc rankedSorts*(l: PyListOf[Ranked]; bias: int): PyList {.def.} =
+  let s = l.sorted(byRank)
+  let ok = l.isSorted(byRank)
+  let d = l.sorted(proc (a, b: Ranked): int = (a.n - b.n) * bias, Descending)
+  l.sort(byRank)
+  var r: PyList = []
+  r.append(ok); r.append(l.isSorted(byRank))
+  for c in s: r.append(c.n)
+  for c in d: r.append(c.n)
+  for c in l: r.append(c.n)
+  return r

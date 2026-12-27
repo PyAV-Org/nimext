@@ -64,3 +64,18 @@ proc info*(self: K): PyObject {.property.} =
 proc both*(self: K): PyObject {.cpdef.} =
   let d = {"n": self.n}
   d
+
+# A declaration's type says which: one that is an array's by another name,
+# or an `openArray`, takes Nim's pairs.
+type Pairs = array[2, (string, int)]
+const fixedPairs: Pairs = {"a": 1, "b": 2}
+proc pairTotal(xs: openArray[(string, int)] = {"x": 5, "y": 6}): int =
+  for (k, v) in xs: result += v
+proc pairPlain(): int =
+  var q: Pairs
+  q = {"c": 3, "d": 4}
+  q[0][1]
+proc byType*(): int {.def.} =
+  let r: Pairs = {"e": 10, "f": 20}
+  let d: PyDict = {"k": 1, "s": "x"}
+  return fixedPairs[1][1] * 1000 + pairTotal() * 10 + pairPlain() + r[1][1] + len(d)

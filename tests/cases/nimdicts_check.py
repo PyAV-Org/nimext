@@ -14,4 +14,5 @@ for _ in range(100):
                    {"n": 1}, {"n": 2}, {"n": 1}, {"a": 1}, {"a": 1, "t": 1}), got
     k = m.K(3)
     assert (k.info, k.both()) == ({"n": 3, "t": "y"}, {"n": 3})
+assert m.byType() == 2135
 print("nimdicts: checked")

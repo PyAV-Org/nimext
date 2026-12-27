@@ -72,4 +72,5 @@ except TypeError:
     pass
 else:
     raise AssertionError
+assert m.rankedSorts([m.Ranked(3), m.Ranked(1), m.Ranked(2)], 2) == [False, True, 1, 2, 3, 3, 2, 1, 1, 2, 3]
 print("algorithms ok")

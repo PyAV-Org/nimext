@@ -49,6 +49,13 @@ proc sorted*(a: PyObject; cmp: PyCmp; order = SortOrder.Ascending): PyList {.cap
   discard
 proc sorted*(a: PyObject; cmp: PyCmpClosure; order = SortOrder.Ascending): PyList {.capi: "__ntc_sorted_cmp(#1, NULL, #2, $3)".} =
   discard
+# Of a list of a class's objects, a comparison of two of the class.
+proc sorted*[T: ref object](a: PyListOf[T]; cmp: proc (x, y: T): int {.closure.}; order = SortOrder.Ascending): PyListOf[T] {.capi: "__ntc_sorted_cmp(#1, NULL, #2, $3)".} =
+  discard
+proc sort*[T: ref object](a: PyListOf[T]; cmp: proc (x, y: T): int {.closure.}; order = SortOrder.Ascending) {.capi: "__ntc_sort_cmp(#1, NULL, #2, $3)".} =
+  discard
+proc isSorted*[T: ref object](a: PyListOf[T]; cmp: proc (x, y: T): int {.closure.}; order = SortOrder.Ascending): bool {.capi: "__ntc_is_sorted_cmp(#1, NULL, #2, $3)".} =
+  discard
 proc sort*(a: PyList; cmp: PyCmp; order = SortOrder.Ascending) {.capi: "__ntc_sort_cmp(#1, (void *)$2, NULL, $3)".} =
   ## Python's `a.sort(key=functools.cmp_to_key(cmp))`.
   discard

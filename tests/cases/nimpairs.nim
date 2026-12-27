@@ -102,3 +102,10 @@ proc asDict(n: int): PyDict =
 
 proc pairsOutside*(n: int): (string, PyDict, PyDict) {.def.} =
   return (plainPairs(n), asDict(n), held)
+
+# A seq of tuples of strings: its `==` and `in` are each field's.
+let strPairs = [("a", "b"), ("c", "d")]
+proc strPairFind*(k: string): string {.def.} =
+  for (a, b) in strPairs:
+    if a == k: return b
+  return $(("c", "d") in strPairs)
