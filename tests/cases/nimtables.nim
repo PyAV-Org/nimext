@@ -276,3 +276,43 @@ proc tryUnpack*(a, b: string): string {.def.} =
   )
   let (p, q) = (try: (parsed(a) * 2, a & b) except ValueError: (0, "none"))
   $(x + y) & ":" & $p & q
+
+# Keys that are Python's strs: the same key where the strs are equal, not
+# where they are one object; a table holds a reference to each.
+proc strKeyCount*(words: PyList): int {.def.} =
+  var t: Table[PyStr, int]
+  for w in words:
+    let k = PyStr(w)
+    t[k] = t.getOrDefault(k) + 1
+  var best = 0
+  for k, v in t:
+    if v > best: best = v
+  return best * 100 + t.len
+
+proc strKeyLook*(words: PyList; key: PyStr): int {.def.} =
+  var t = initTable[PyStr, int]()
+  for i, w in words: t[PyStr(w)] = i
+  if key in t: t[key] else: -1
+
+proc strKeyMore*(words: PyList; key: PyStr): PyStr {.def.} =
+  var t: Table[PyStr, seq[int]]
+  for i, w in words: t.mgetOrPut(PyStr(w), @[]).add i
+  var o = initOrderedTable[PyStr, int]()
+  var c = initCountTable[PyStr]()
+  for w in words:
+    let k = PyStr(w)
+    if not o.hasKeyOrPut(k, 1): c.inc k
+    c.inc k
+  var order = ""
+  for k in o.keys: order.add $k & ","
+  var popped: seq[int]
+  discard t.pop(key, popped)
+  return order & $t.len & ":" & $popped.len & ":" & $c.largest.key & $c.largest.val
+
+type StrBag* = ref object of RootObj
+  t: Table[PyStr, PyStr]
+proc newStrBag*(): StrBag {.def.} = StrBag()
+proc put*(self: StrBag; k, v: PyStr) {.def.} = self.t[k] = v
+proc get*(self: StrBag; k: PyStr): PyStr {.def.} = self.t.getOrDefault(k, "none")
+proc drop*(self: StrBag; k: PyStr) {.def.} = self.t.del(k)
+proc size*(self: StrBag): int {.def.} = self.t.len

@@ -411,3 +411,30 @@ for _ in range(100):
     assert m.tryLines("a\nb") == ["a", "b"] and m.tryLines("") == []
     assert m.tryUnpack("7", "5") == "12:1475" and m.tryUnpack("7", "x") == "bad"
 print("nimtables: try values checked")
+
+# keys that are Python's strs: equal strs are one key
+words = ["".join(["a", "b"]) for _ in range(3)] + ["c" * n for n in range(1, 4)]
+assert words[0] is not words[1]
+for _ in range(100):
+    assert m.strKeyCount(words) == 304
+    assert (m.strKeyLook(words, "".join(["c", "c"])), m.strKeyLook(words, "zz")) == (4, -1)
+    got = m.strKeyMore(words, "".join(["a", "b"]))
+    assert got == "ab,c,cc,ccc,3:3:ab4", got
+    assert m.strKeyMore(words, "q") == "ab,c,cc,ccc,4:0:ab4"
+bag = m.newStrBag()
+for i in range(1000):
+    bag.put("k%d" % i, "v%d" % i)
+assert (bag.get("".join(["k", "7"])), bag.get("nope"), bag.size()) == ("v7", "none", 1000)
+for i in range(0, 1000, 2):
+    bag.drop("k%d" % i)
+assert (bag.size(), bag.get("k8"), bag.get("k9")) == (500, "none", "v9")
+held = "".join(["x", "y", "z"])
+before = sys.getrefcount(held)
+for _ in range(50):
+    bag.put("r", held)
+    bag.put(held, held)
+    bag.drop("r")
+    bag.drop("".join(["x", "y", "z"]))
+assert sys.getrefcount(held) == before, (sys.getrefcount(held), before)
+del bag
+print("nimtables: str keys checked")
