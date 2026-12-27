@@ -3362,6 +3362,11 @@ static int __ntc_nclo_tr(void *d, visitproc visit, void *arg) {
   return 0;
 }
 static void __ntc_nclo_cl(void *d) { Py_CLEAR(((__ntc_nclo *)d)->env); }
+static int __ntc_nclo_eq(PyObject *a, PyObject *b) {
+  if (a == b) return 1;
+  if (!a || !b) return 0;
+  return __NTC_NCLO(a)->fn == __NTC_NCLO(b)->fn && __NTC_NCLO(a)->env == __NTC_NCLO(b)->env;
+}
 static PyObject *__ntc_nclo_new(void *fn, PyObject *env) {
   PyObject *o = __ntc_box_new(sizeof(__ntc_nclo), __ntc_nclo_tr, __ntc_nclo_cl);
   if (o) { __NTC_NCLO(o)->fn = fn; __NTC_NCLO(o)->env = Py_XNewRef(env); }

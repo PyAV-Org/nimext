@@ -38,3 +38,36 @@ proc suffixed*(cents: int): string {.def.} =
   # (a number's type suffix in an expression is no quote)
   let s: string = &"pitch:{cents.float32 / 100.0'f32}|{cents + 1'i64}|{'x'}"
   s
+
+# In a proc that is not Python's, a format string is a Nim string where no
+# type says which string is taken: a pair's value, a seq's item, a branch.
+proc element(tag: string; attrs: openArray[(string, string)]): string =
+  result = tag
+  for (k, v) in attrs: result.add " " & k & "=" & v
+
+proc chain(n: int; path: string): string =
+  let id = &"chain{n}"
+  let q = fmt"a ""{n}"" \n"
+  let t = &"""x "{n}" y"""
+  let parts = @[&"p{n}", fmt"q{n}"]
+  element("chain", {"id": &"chain{n}", "p": path, "w": fmt"{n:03}"}) & id & q & t &
+    parts[1] & (if n > 2: &"big{n}" else: "small")
+
+proc nimFormats*(n: int; path: string): string {.def.} = chain(n, path)
+
+# Where Nim runs it as it compiles (a `const`'s value, a macro's body), a
+# format string is `std/strformat`'s; and what a macro called at the top
+# level declares is the module's.
+import std/macros
+type Link = object
+  href, a: string
+const site = Link(href: "https://x.y", a: "site")
+const count = 7
+const help = &"See {site.a} at {site.href} ({count:03})"
+const rawHelp = fmt"n=""{count}"" \d"
+macro mk(name: untyped): untyped =
+  let text = &"made {name.strVal}"
+  result = quote do:
+    proc `name`(): string = `text`
+mk(thing)
+proc constFormats*(): string {.def.} = help & "|" & rawHelp & "|" & thing()

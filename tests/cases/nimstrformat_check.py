@@ -28,3 +28,6 @@ assert len(got) == len(want), (len(got), len(want))
 for i, (g, w) in enumerate(zip(got, want)):
     assert g == w, (i, g, w)
 assert m.suffixed(150) == "pitch:1.5|151|x", m.suffixed(150)
+assert m.nimFormats(4, "a.mp4") == 'chain id=chain4 p=a.mp4 w=004chain4a "4" \\nx "4" yq4big4', m.nimFormats(4, "a.mp4")
+assert m.nimFormats(1, "b").endswith("q1small")
+assert m.constFormats() == 'See site at https://x.y (007)|n="7" \\d|made thing', m.constFormats()

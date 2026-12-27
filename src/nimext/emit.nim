@@ -1761,6 +1761,7 @@ proc dotBefore(e: Emitter; n: PNode): bool
 proc sliceKey(e: Emitter; key: PNode): PNode
 proc nimSlice(e: var Emitter; key: PNode; len: string): (string, string)
 proc obj(e: var Emitter; n: PNode): string
+proc pyValue(e: var Emitter; n: PNode): string
 proc classObj(e: var Emitter; t: PType; n: PNode): string
 proc localDefault(e: var Emitter; t: PType; n: PNode): string
 proc setObj(e: var Emitter; dst, c: string)
@@ -1934,11 +1935,46 @@ proc strAt(e: var Emitter; src, key, n: PNode): string =
   e.chk(c & " == (Py_UCS4)-1 && PyErr_Occurred()", n)
   c
 
+proc pairsLit(e: Emitter; n: PNode): PNode =
+  ## The array of pairs that `n` is where the source writes it `{k: v}`
+  ## (Nim's, outside a `{.def.}` proc), under what converts it; else nil.
+  var a = n
+  while a.kind in {nkHiddenStdConv, nkHiddenSubConv, nkHiddenCallConv, nkPar,
+      nkStmtListExpr} and a.len > 0:
+    if a.kind == nkStmtListExpr and a.len != 1: break
+    a = a[^1]
+  if a.kind != nkBracket or a.len == 0 or a.typ == nil: return nil
+  let t = a.typ.skipTypes(abstractInst + {tyAlias})
+  if t.kind != tyArray: return nil
+  let item = t.elementType.skipTypes(abstractInst + {tyAlias})
+  if item.kind != tyTuple or item.len != 2: return nil
+  let path = toFullPath(e.conf, a.info.fileIndex)
+  let (line, col) = (a.info.line.int, a.info.col.int)
+  if path notin e.sources or line notin 1 .. e.sources[path].len: return nil
+  let text = e.sources[path][line - 1]
+  if col < text.len and text[col] == '{': a else: nil
+
+proc pairsDict(e: var Emitter; lit, n: PNode): string =
+  ## Python's dict of a `{k: v}` that is Nim's, where Python is given it.
+  result = e.objTmp("PyDict_New()", n)
+  for pair in lit:
+    var p = pair
+    while p.kind in {nkHiddenStdConv, nkHiddenSubConv} and p.len == 2: p = p[1]
+    if p.kind notin {nkTupleConstr, nkPar} or p.len != 2:
+      e.fail(n, "a `{k: v}` of such pairs for Python is not done yet")
+    var kv: array[2, string]
+    for i in 0 .. 1:
+      kv[i] = e.pyValue(if p[i].kind == nkExprColonExpr: p[i][1] else: p[i])
+    e.chk("PyDict_SetItem(" & result & ", " & kv[0] & ", " & kv[1] & ") < 0", n)
+
 proc obj(e: var Emitter; n: PNode): string =
   ## `n` as a Python object, a C value boxed. (An object that Nim converts
   ## to C for a parameter, wanted as an object, is the object: Python passes
   ## it as it is.)
   var n = n
+  block:
+    let lit = e.pairsLit(n)
+    if lit != nil: return e.pairsDict(lit, n)
   if n.kind in {nkHiddenStdConv, nkHiddenSubConv, nkConv} and n.len == 2 and
       n.typ != nil and n.typ.skipTypes(abstractInst).kind == tyProc and
       n.typ.skipTypes(abstractInst).callConv == ccClosure:
@@ -3593,7 +3629,14 @@ proc magicCall(e: var Emitter; n: PNode; m: TMagic): string =
       e.chk(r & " < 0", n)
       return r
     e.bin("==")
-  of mEqI, mEqB, mEqCh, mEqEnum, mEqF64, mEqProc, mEqCString:
+  of mEqProc:
+    if n[1].typ != nil and n[1].typ.skipTypes(abstractInst).kind == tyProc and
+        n[1].typ.skipTypes(abstractInst).callConv == ccClosure:
+      # (two closures are equal where their proc and what it holds are:
+      # each made of one proc is an object of its own)
+      "__ntc_nclo_eq(" & arg(1) & ", " & arg(2) & ")"
+    else: e.bin("==")
+  of mEqI, mEqB, mEqCh, mEqEnum, mEqF64, mEqCString:
     e.bin("==")
   of mLeCh, mLtCh:
     # (Nim's `char` is 0 .. 255, where C's may be signed)
@@ -6317,7 +6360,13 @@ proc exprRaw(e: var Emitter; n: PNode): string =
     of skEnumField: e.enumValue(s.typ, s.position, n)
     of skProc, skFunc:
       if s.id in e.nestedOf: e.closureValue(s, n)   # (a closure, as a value)
-      else: e.procName(s)
+      else:
+        # (another module's, as a value: what that module shares of it)
+        let home = e.homeFile(s)
+        if home == e.ownFile or home.len == 0 or sfImportc in s.flags or
+            s.id in e.instanceIds or s.id in e.innerOf or fromSystem(s):
+          e.procName(s)
+        else: e.importedProc(s, home)
     of skType:
       # (a class, as a value: `warnings.warn(m, DeprecationWarning)`)
       e.classObj(s.typ, n)

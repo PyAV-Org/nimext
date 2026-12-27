@@ -14,6 +14,7 @@
 import std/bitops
 export bitops   # bitand/bitor/bitxor/bitnot: Python's `& | ^ ~`
 import std/macros
+from std/strformat import nil
 import ./pytypes
 export pytypes   # PyObject, PyDict, ... and Python's exception classes
 
@@ -581,13 +582,14 @@ macro pyListAs*(T: typedesc; lit: untyped): untyped =
     when `T` is PyList: `made`
     else: `lit`
 
-macro pyDictAs*(T: typedesc; lit: untyped): untyped =
-  ## `return {k: v}` or `x = {k: v}` outside a `{.def.}` proc, as the
-  ## checker writes it: Nim's array of pairs where `T` takes one, else
-  ## Python's literal, a dict.
+macro pyDictAs*(T: untyped; lit: untyped): untyped =
+  ## `{k: v}` outside a `{.def.}` proc, for what has the type `T`: Nim's
+  ## array of pairs for one of Nim's, or where the type is not known (a
+  ## setter's); else Python's dict.
   let python = nnkPrefix.newTree(ident"@~", lit)
   result = quote do:
-    when `T` is (array | openArray | seq): `lit`
+    when not compiles(`T`): `lit`
+    elif `T` is (array | openArray | seq): `lit`
     else: `python`
 
 proc pyNimOnly*[T](t: typedesc[T]): bool {.compileTime.} =
@@ -606,6 +608,7 @@ proc pyNimOnly*[T](t: typedesc[T]): bool {.compileTime.} =
 
 macro `@~`*(lit: untyped): untyped =
   ## A Python literal. The checker writes `@~` before each `[...]`, `{...}`
+  ## (in a `{.def.}` proc, or where a dict is expected: outside one they are Nim's)
   ## and comprehension: `[for x in xs: e]`, `{for k, v in d: {k: v}}`,
   ## and before a `{.def.}` proc's `let t = (a, b)`, a `PyTuple`. A list of like C values stays Nim's own array, and
   ## of like Python values it is a `PyListOf` them; of unlike values it is
@@ -1981,6 +1984,11 @@ proc fstring(lit: NimNode): NimNode =
       if stop < 0: result.add newCall(bindSym"pyFmtVal", e)
       else: result.add e
       i = close + 1
+
+template pyConstFmt*(format: static string): string =
+  ## A format string where Nim runs it as it compiles (a `const`'s value, a
+  ## macro's body): `std/strformat`'s, which the checker writes there.
+  strformat.fmt(format)
 
 macro `&`*(format: string{lit}): PyStr = fstring(format)
   ## `&"{name}: {value!r}"` is Python's `f"..."`.

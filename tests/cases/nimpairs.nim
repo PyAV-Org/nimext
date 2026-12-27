@@ -1,6 +1,6 @@
-## A `{k: v}` and a list of tuples are Python's, a dict and a list: but of
-## what holds a Nim object, of which Python has none, they are Nim's own,
-## an array of pairs.
+## In a `{.def.}` proc a `{k: v}` and a list of tuples are Python's, a dict
+## and a list: but of what holds a Nim object, of which Python has none,
+## they are Nim's own, an array of pairs; as they are outside one.
 
 import std/tables
 

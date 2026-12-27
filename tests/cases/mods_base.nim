@@ -77,3 +77,7 @@ proc sealedCalled*(): Sealed {.def.} = Sealed()
 # it in a struct, one of the same name in each
 proc corners*(w, h: int): array[4, int] =
   [0, w, h, w * h]
+
+# (procs that another module hands on as values)
+proc nextOf*(x: int): int = x + 1
+proc nextC*(x: cint): cint {.cdecl.} = x + 2

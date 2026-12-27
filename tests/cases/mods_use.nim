@@ -87,3 +87,10 @@ proc area*(w, h: int): int {.def.} = corners(w, h)[3] + corners(w, h)[1]
 proc counterMade*(n: cint; tag: PyObject): PyTuple {.def.} =
   let c = Counter(n: n, tag: tag)
   (c.n, c.tag)
+
+# Another module's proc as a value: a function pointer of Nim's and of C's.
+proc applyNim(f: proc (x: int): int {.nimcall.}; x: int): int = f(x)
+proc applyC(f: proc (x: cint): cint {.cdecl.}; x: cint): cint = f(x)
+proc handedOn*(x: int): int {.def.} =
+  let h = mb.nextOf
+  applyNim(mb.nextOf, x) * 10000 + h(x) * 100 + applyC(mb.nextC, cint(x))

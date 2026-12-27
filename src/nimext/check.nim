@@ -457,6 +457,7 @@ type
     cycleRoutines: HashSet[string]  ## the procs of its import cycle
     structs: HashSet[string]        ## C's structs, of every file read
     topLevelProcs: bool             ## (see `checkFiles`)
+    macros: HashSet[string]         ## the names of the run's macros
     shared: bool                    ## `nimext_shared.nim` is written
     cycleClasses: HashSet[string]   ## the classes of its import cycle
     declaredBy, bodiedBy: HashSet[string]
@@ -942,6 +943,34 @@ proc closing(lines: seq[string]; line, col: int): (int, int) =
     inc l
     c = 0
 
+proc strEnd(lines: seq[string]; line, col: int; raw: bool): (int, int) =
+  ## Where the string literal that starts at or after `col` (0-based) of
+  ## `line` (1-based) ends, its last quote; `(0, 0)` when it does not.
+  if line notin 1 .. lines.len: return
+  var l = line
+  var c = lines[l - 1].find('"', max(col, 0))
+  if c < 0: return
+  if lines[l - 1].continuesWith("\"\"\"", c):
+    c += 3
+    while l <= lines.len:
+      let at = lines[l - 1].find("\"\"\"", c)
+      if at >= 0:
+        # (quotes before the three that close it are the string's)
+        var e = at + 2
+        while e + 1 < lines[l - 1].len and lines[l - 1][e + 1] == '"': inc e
+        return (l, e)
+      inc l
+      c = 0
+    return (0, 0)
+  let text = lines[l - 1]
+  inc c
+  while c < text.len:
+    if text[c] == '\\' and not raw: inc c
+    elif text[c] == '"':
+      if raw and c + 1 < text.len and text[c + 1] == '"': inc c
+      else: return (l, c)
+    inc c
+
 const knownExceptions = block:
   ## The exception classes that are types to Nim: its own and pytypes.nim's.
   var names = @["Exception", "CatchableError", "Defect", "BaseException",
@@ -1326,8 +1355,50 @@ proc valueEdits(m: Module; classes, finals: HashSet[string]): seq[Edit] =
     let (l, c) = (lineOf(n), colOf(n) - 1)
     l in 1 .. m.lines.len and c >= 0 and m.lines[l - 1].continuesWith(text, c)
   var inDef = false   # (in a `{.def.}` proc's body)
+  var inPy = false    # (in one that Python calls: a `def`, `=init`, a property)
+  var inStatic = false   # (in what Nim runs as it compiles: a `const`'s value)
+  proc staticFmt(n: PNode) =
+    ## `&"{x}"` and `fmt"{x}"` where Nim runs it as it compiles (a `const`,
+    ## a `static`, a macro, a `compileTime` proc): `std/strformat`'s own,
+    ## whose string Nim has then (see `pyConstFmt` in prelude.nim).
+    let (l, c) = (lineOf(n[0]), colOf(n[0]) - 1)
+    let stop = strEnd(m.lines, l, c, n.kind == nkCallStrLit)
+    if stop[0] > 0 and textAt(n[0], n[0].ident.s):
+      # (`fmt"..."` is a raw string: `r"..."` as an argument)
+      edits.add (l, c, n[0].ident.s.len,
+        "pyConstFmt(" & (if n.kind == nkCallStrLit: "r" else: ""))
+      edits.add (stop[0], stop[1] + 1, 0, ")")
+  proc staticFmts(n: PNode) =
+    if n.kind in {nkPrefix, nkCallStrLit} and n.len == 2 and n[0].kind == nkIdent and
+        n[1].kind in {nkStrLit .. nkTripleStrLit} and
+        (if n.kind == nkPrefix: n[0].ident.s == "&" else: n[0].ident.s in ["fmt", "f"]):
+      staticFmt(n)
+    else:
+      for i in 0 ..< n.safeLen: staticFmts(n[i])
   proc comprehension(n: PNode): bool =
     n.len == 1 and n[0].kind == nkForStmt
+  var pyLits = 0   # (inside a `{k: v}` that is a dict: one in it is one too)
+  var dictLits: seq[PNode]   # (those that `pyDictAs` is given)
+  var typedLits: seq[PNode]  # (those that are a typed declaration's value)
+  proc valueLits(n: PNode; into: var seq[PNode]) =
+    ## The `{k: v}` that are the value of `n`, an expression: itself, or
+    ## each branch's of an `if`, a `case`, a `try` or a `block`.
+    case n.kind
+    of nkTableConstr:
+      if n.len > 0: into.add n
+    of nkPar, nkStmtListExpr, nkStmtList, nkBlockExpr, nkBlockStmt, nkElseExpr,
+        nkElse, nkElifExpr, nkElifBranch, nkOfBranch, nkExceptBranch:
+      if n.len > 0 and (n.kind != nkPar or n.len == 1): valueLits(n[^1], into)
+    of nkIfExpr, nkIfStmt:
+      for b in n: valueLits(b, into)
+    of nkCaseStmt:
+      for i in 1 ..< n.len: valueLits(n[i], into)
+    of nkTryStmt:
+      valueLits(n[0], into)
+      for i in 1 ..< n.len:
+        if n[i].kind == nkExceptBranch: valueLits(n[i], into)
+    else: discard
+  var litTargets: seq[(PNode, string)]   # (a branch's `{k: v}`: what takes it)
   proc literal(n: PNode; typed = false) =
     # `{a, b}` and the comprehensions are Python's: see `@~` in prelude.nim; and
     # `[a, b]` and `{k: v}` in a `{.def.}` proc. Elsewhere they are Nim's: an
@@ -1335,7 +1406,9 @@ proc valueEdits(m: Module; classes, finals: HashSet[string]): seq[Edit] =
     # a `{k: v}` that a declaration of a type is given, `typed`, is what
     # the type takes.)
     if n.kind == nkBracket and not inDef and not comprehension(n): return
-    if n.kind == nkTableConstr and n.len > 0 and not inDef and not typed: return
+    if n.kind == nkTableConstr and n.len > 0 and not inPy and not typed and
+        pyLits == 0:
+      return
     let (l, c) = (lineOf(n), colOf(n) - 1)
     if l notin 1 .. m.lines.len or c < 0 or c >= m.lines[l - 1].len or
         m.lines[l - 1][c] notin {'[', '{', '('}:
@@ -1418,6 +1491,7 @@ proc valueEdits(m: Module; classes, finals: HashSet[string]): seq[Edit] =
       if stop[0] > 0:
         edits.add (l, c, 0, "pyDictAs(" & target & ", ")
         edits.add (stop[0], stop[1] + 1, 0, ")")
+        dictLits.add n
   # An `if` that is a proc's value (its last statement, with an `else`):
   # each branch's value is the result, and is read as one that `return`
   # gives is. (To Nim alone the branches must agree with each other: a
@@ -1470,6 +1544,12 @@ proc valueEdits(m: Module; classes, finals: HashSet[string]): seq[Edit] =
           # which the bracket's own walk makes; see `emptyList`. So `{k: v}`:
           # the dict it gives, where one is)
           tailValues.add last
+        elif last.kind != nkIfStmt:
+          # (and each branch's, of a value that is a `case`, a `try`, a
+          # `block`, or one in parentheses)
+          var branches: seq[PNode]
+          valueLits(last, branches)
+          for v in branches: litTargets.add (v, "typeof(result)")
         if plain: gather(last)
         if plain:
           for v in found:
@@ -1549,11 +1629,38 @@ proc valueEdits(m: Module; classes, finals: HashSet[string]): seq[Edit] =
             written(n[0], n[^1]).len > 0:
           "typeof(" & written(n[0], n[^1]) & ")"
         else: ""
+      if n[^1].kind != nkTableConstr or target.len == 0:
+        # (a `{k: v}` on the next line, or each branch's of a value that
+        # is an `if` or a `case`: what takes it is the same)
+        var branches: seq[PNode]
+        valueLits(n[^1], branches)
+        if branches.len > 0:
+          var to = if n.kind == nkReturnStmt: "typeof(result)" else: ""
+          if n.kind == nkAsgn:
+            var pos = (high(int), high(int))
+            firstPos(n[0], pos)
+            if pos[0] in 1 .. m.lines.len:
+              let line = m.lines[pos[0] - 1]
+              var eq = line.find('=', max(pos[1] - 1, 0))
+              while eq > 0 and (line[eq - 1] in {'!', '<', '>', '=', '+', '-', '*', '/'} or
+                  eq + 1 < line.len and line[eq + 1] == '='):
+                eq = line.find('=', eq + 2)
+              if eq > pos[1] - 1:
+                to = "typeof(" & line[pos[1] - 1 ..< eq].strip & ")"
+          if to.len > 0:
+            for v in branches: litTargets.add (v, to)
       if not emptyList(n[^1], target): walk(n[^1], inType)
     of nkBracket, nkCurly, nkTableConstr:
       if n in tailValues and emptyList(n, "typeof(result)"): return
-      if not inType: literal(n)
+      for (v, to) in litTargets:
+        if v == n:
+          discard emptyList(n, to)
+          break
+      if not inType: literal(n, typed = n in typedLits)
+      let dict = n.kind == nkTableConstr and (n in dictLits or n in typedLits)
+      if dict: inc pyLits
       for c in n: walk(c, inType)
+      if dict: dec pyLits
     of nkStmtListExpr:
       # (`(for x in xs: f(x))` is Nim's: a loop in parentheses, no
       # generator of Python's)
@@ -1575,6 +1682,29 @@ proc valueEdits(m: Module; classes, finals: HashSet[string]): seq[Edit] =
           # (see `pyIfDyn` in prelude.nim)
           edits.add (lineOf(n), colOf(n) - 1, 0, "pyIfDyn")
       for c in n: walk(c, inType)
+    of nkPrefix, nkCallStrLit:
+      # (`&"{x}"` and `fmt"{x}"` in a proc that is not Python's: a Nim string, as
+      # `std/strformat` gives, where no type says which string is taken:
+      # `{"id": &"chain{n}"}`)
+      let fmtLit = n.len == 2 and n[0].kind == nkIdent and
+        n[1].kind in {nkStrLit .. nkTripleStrLit} and
+        (if n.kind == nkPrefix: n[0].ident.s == "&" else: n[0].ident.s in ["fmt", "f"])
+      if fmtLit and inStatic and not inType:
+        staticFmt(n)
+      elif fmtLit and not inPy and not inType:
+        let (l, c) = (lineOf(n[0]), colOf(n[0]) - 1)
+        let stop = strEnd(m.lines, l, c, n.kind == nkCallStrLit)
+        if stop[0] > 0 and textAt(n[0], n[0].ident.s):
+          edits.add (l, c, 0, "toNimStr(")
+          edits.add (stop[0], stop[1] + 1, 0, ")")
+      for c in n: walk(c, inType)
+    of nkConstSection, nkStaticStmt:
+      let outer = inStatic
+      inStatic = true
+      for c in n: walk(c, inType)
+      inStatic = outer
+    of nkMacroDef:
+      staticFmts(n[bodyPos])
     of nkIdent:
       if inType and n.ident.s == "bytearray" and textAt(n, "bytearray"):
         edits.add (lineOf(n), colOf(n) - 1, 9, "Bytearray")
@@ -1596,7 +1726,7 @@ proc valueEdits(m: Module; classes, finals: HashSet[string]): seq[Edit] =
       if not inType and declName(n) in classes and textAt(n, "`"):
         let close = m.lines[l - 1].find('`', c + 1)
         if close > 0: edits.add (l, close, 0, classSuffix)
-    of nkTemplateDef, nkMacroDef, nkPragma, nkImportStmt,
+    of nkTemplateDef, nkPragma, nkImportStmt,
         nkFromStmt, nkExportStmt, nkIncludeStmt, nkImportExceptStmt:
       discard
     of nkTypeSection:
@@ -1616,7 +1746,17 @@ proc valueEdits(m: Module; classes, finals: HashSet[string]): seq[Edit] =
       elif n[^2].kind != nkEmpty and n[^1].kind == nkTableConstr:
         # (`var d: PyDict = {k: v}`: what its type takes, wherever it is)
         literal(n[^1], typed = true)
+        inc pyLits
         for c in n[^1]: walk(c, false)
+        dec pyLits
+      elif n[^2].kind != nkEmpty and n[^1].kind in {nkPar, nkStmtListExpr,
+          nkIfExpr, nkIfStmt, nkCaseStmt, nkTryStmt, nkBlockExpr, nkBlockStmt} and
+          not (n[^2].kind == nkBracketExpr and n[^2].len > 0 and
+               n[^2][0].kind == nkIdent and
+               n[^2][0].ident.s in ["array", "seq", "openArray"]):
+        # (and each branch's, of a value that is an `if` or a `case`)
+        valueLits(n[^1], typedLits)
+        walk(n[^1], false)
       elif not emptyList(n[^1], target): walk(n[^1], false)
     of nkVarTuple:
       walk(n[^1], false)
@@ -1624,14 +1764,22 @@ proc valueEdits(m: Module; classes, finals: HashSet[string]): seq[Edit] =
         nkLambda, nkDo:
       walk(n[genericParamsPos], true)
       let outer = inDef
+      let outerPy = inPy
+      let outerStatic = inStatic
       if n.kind notin {nkLambda, nkDo}:   # (a lambda's is its proc's)
         inDef = mentions(n[pragmasPos], ["def", "py"])
+        if mentions(n[pragmasPos], ["compileTime"]): inStatic = true
+        # (Python's too: a class's `=init`, a `cpdef` proc, a property)
+        inPy = inDef or declName(n[namePos]) == "=init" or
+          mentions(n[pragmasPos], ["cpdef", "property", "setter", "classmethod"])
       let params = n[paramsPos]
       if params.kind == nkFormalParams:
         walk(params[0], true)
         for i in 1 ..< params.len: walk(params[i], false)
       walk(n[bodyPos], false)
       inDef = outer
+      inPy = outerPy
+      inStatic = outerStatic
     of nkLetSection, nkVarSection:
       # `let x = [a, b]`, of no type, outside a `{.def.}` proc: Nim's seq
       for d in n:
@@ -1685,6 +1833,10 @@ proc valueEdits(m: Module; classes, finals: HashSet[string]): seq[Edit] =
       for i in 0 ..< n.len: walk(n[i], inType or (ofTypes and i > 0))
     of nkInfix:
       let op = if n[0].kind == nkIdent: n[0].ident.s else: ""
+      if op in ["or", "and"] and n.len == 3 and not inType:
+        # (`d or {k: v}`: Python's `or`, of a dict; Nim's arrays have none)
+        for i in 1 .. 2:
+          if n[i].kind == nkTableConstr: typedLits.add n[i]
       if op == "of" and not inType:
         # `x of C` is `isinstance(x, C)`, of any `x`: `x =?= C` (see
         # `pyIsInstance` in prelude.nim).
@@ -2954,8 +3106,12 @@ proc layOut(members: seq[Module]; imports: Imports;
           # before the converters that every later proc is kept after.)
           put(early, first, last)
           continue
-        if m.topLevelProcs and (n.kind notin topLevelDeclarations or
-            statementsOnly(n)):
+        # (a call of one of the run's macros declares what it makes, as
+        # `genFlags(Args)` does a proc: it stays at the top level)
+        let declares = n.kind in {nkCall, nkCommand} and n.len > 0 and
+          n[0].kind in {nkIdent, nkAccQuoted} and declName(n[0]) in m.macros
+        if m.topLevelProcs and not declares and
+            (n.kind notin topLevelDeclarations or statementsOnly(n)):
           # (a statement, in a proc of its own that runs where it stands:
           # see `checkFiles`)
           rest.add ("proc " & topLevelProc & $index & "_" & $lineOf(n) &
@@ -3080,6 +3236,12 @@ proc checkFiles*(files: seq[string]; modules: seq[string] = @[];
               def[^1].len > 1 and def[^1][1].kind == nkEmpty:
             structs.incl declName(def[0])
     for m in mods.mitems: m.structs = structs
+  block:
+    var macros: HashSet[string]
+    for m in mods:
+      for n in m.tree:
+        if n.kind == nkMacroDef: macros.incl declName(n[namePos])
+    for m in mods.mitems: m.macros = macros
   sharedMembers(mods, root)
   kwargsEdits(mods)
   classesAsValues(mods, imports, root)

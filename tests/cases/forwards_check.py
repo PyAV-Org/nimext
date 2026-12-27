@@ -10,4 +10,5 @@ assert m.partShown(1) == "part 22"
 assert m.hiddenBy(4) == "t556truetruelitbox4", m.hiddenBy(4)
 assert m.hiddenIn(4) == "p64", m.hiddenIn(4)
 assert m.calledObject(lambda a, b: (a, b), 1) == (1, 1)
+assert m.closureEqs() == "truetruefalsetruefalsetruefalse", m.closureEqs()
 print("ok")

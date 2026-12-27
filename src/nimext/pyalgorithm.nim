@@ -37,8 +37,8 @@ proc binarySearch*(a: PyObject; key: auto): int {.capi: "__ntc_binary_search(#1,
   discard
 
 # Of a comparison, `cmp(x, y)`: below 0 where `x` goes first, as Nim's. A
-# module's proc is a C function (`cdecl`); a lambda that reads the proc's
-# variables, a closure.
+# proc that says `cdecl` is a C function; any other of the module's, and
+# a lambda that reads the proc's variables, a closure.
 type
   PyCmp* = proc (x, y: PyObject): int {.cdecl.}
   PyCmpClosure* = proc (x, y: PyObject): int {.closure.}

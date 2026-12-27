@@ -77,3 +77,17 @@ proc hiddenIn*(n: int): string {.def.} = hiddenParam(Box(n: n), "p", 2)
 proc calledObject*(f: PyObject; x: PyObject): PyObject {.def.} =
   let g = f
   g(x, x)
+
+# Two closures of one proc are equal, as Nim's are: each is an object of
+# its own.
+proc thrice(x: int): int = x * 3
+proc doubleOf(x: int): int = x * 2
+proc closureEqs*(): string {.def.} =
+  var a: proc (x: int): int = thrice
+  var b: proc (x: int): int = thrice
+  var c: proc (x: int): int = doubleOf
+  var d: proc (x: int): int
+  let k = 5
+  let e1 = proc (x: int): int = x + k
+  let e2 = e1
+  return $(a == b) & $(a == thrice) & $(a == c) & $(d == nil) & $(a == nil) & $(e1 == e2) & $(a != b)
