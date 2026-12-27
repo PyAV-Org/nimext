@@ -91,3 +91,24 @@ proc harder*(a: seq[int], s: seq[string], k: int): seq[string] {.def.} =
   e.sort()
   e.reverse()
   result.add $t & $t.sorted(cmp) & $e & $e.sorted.isSorted & $e.reversed & $e.binarySearch(1)
+
+# A proc of the module's has Nim's calling convention: it is given as it is
+# where Nim's library takes a closure; C's where it says `cdecl`.
+type Clip = object
+  start: int64
+  name: string
+
+proc byStart(c: Clip; key: int64): int = cmp(c.start, key)
+proc byName(a, b: Clip): int = cmp(a.name, b.name)
+proc twice(x: int): int = x * 2
+proc apply(f: proc (x: int): int; x: int): int = f(x)
+proc applyC(f: proc (x: cint): cint {.cdecl.}; x: cint): cint = f(x)
+proc inc3(x: cint): cint {.cdecl.} = x + 3
+
+proc procsGiven*(key: int): string {.def.} =
+  var clips = @[Clip(start: 5, name: "b"), Clip(start: 9, name: "a"), Clip(start: 20, name: "c")]
+  let i = clips.lowerBound(int64(key), byStart)
+  clips.sort(byName)
+  let held = twice
+  let kept: proc (x: int): int = twice
+  return $i & clips[0].name & $apply(twice, key) & $held(key) & $kept(key) & $applyC(inc3, cint(key))

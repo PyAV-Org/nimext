@@ -22,17 +22,17 @@ proc cdist(a, b: cint): cint {.cdecl.}
 proc viaCdecl*(a, b: int): int {.def.} = int(cdist(cint(a), cint(b)))
 proc cdist(a, b: cint): cint {.cdecl.} = abs(a - b)
 
-# (a declaration's pragma, which the body's has not; and a proc handed on
-# as a value, which the checker makes C's)
+# (a declaration's pragma, which the body's has not; and C's calling
+# convention, which a proc has where it says so)
 proc quiet(x: int): int {.noSideEffect.}
 proc viaQuiet*(x: int): int {.def.} = quiet(x)
 proc quiet(x: int): int = x * 2
 
-proc handed(x: cint): cint
+proc handed(x: cint): cint {.cdecl.}
 proc viaHanded*(x: int): int {.def.} =
   let f: proc (x: cint): cint {.cdecl.} = handed
   int(f(cint(x)))
-proc handed(x: cint): cint = x + 1
+proc handed(x: cint): cint {.cdecl.} = x + 1
 
 # A proc declared here whose body is in a file included below, and one
 # that the file declares, whose body is here after it: each has the one

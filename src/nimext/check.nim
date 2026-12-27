@@ -1016,96 +1016,6 @@ const neverNil = ["PyStr", "PyList", "PyDict", "PyTuple", "PyListOf",
   "PyDictOf", "PyTupleOf", "PyInt", "PyFloat", "int", "float", "float64",
   "PyBytes", "PySet", "PySetOf", "PyBool", "bool", "PyKwargs"]   ## (see `pyNilOf` in prelude.nim)
 
-proc callbackEdits(mods: var seq[Module]) =
-  ## A proc that is handed on as a value (`ctx.callback = interrupt_cb`,
-  ## `avio_alloc_context(..., pyio_read, ...)`) is a C function, as each is
-  ## to Cython: so it is `{.cdecl.}` to Nim, whose own calling convention is
-  ## another.
-  # A Nim proc of the run's whose parameter is a proc type of no calling
-  # convention, a closure (`pred: proc (x: T): bool`), takes Nim's procs,
-  # not C's: a proc handed only there stays Nim's.
-  var closureParams: Table[string, seq[int]]   # (its name: their positions)
-  for m in mods:
-    for n in m.tree:
-      if n.kind notin {nkProcDef, nkFuncDef} or n[paramsPos].kind != nkFormalParams or
-          mentions(n[pragmasPos], ["importc"]):
-        continue
-      var k = 0
-      for i in 1 ..< n[paramsPos].len:
-        let d = n[paramsPos][i]
-        if d.kind != nkIdentDefs: continue
-        let ty = d[^2]
-        let plain = ty.kind == nkProcTy and
-          (ty.len < 2 or ty[1].kind == nkEmpty or
-           not mentions(ty[1], ["cdecl", "stdcall", "noconv", "nimcall", "inline"]))
-        for _ in 0 ..< d.len - 2:
-          if plain: closureParams.mgetOrPut(declName(n[namePos]), @[]).add k
-          inc k
-  var handed: HashSet[string]
-  proc value(n: PNode) =
-    if n.kind == nkIdent: handed.incl n.ident.s
-    elif n.kind == nkExprEqExpr and n.len == 2: value(n[1])
-  proc collect(n: PNode) =
-    case n.kind
-    of nkAsgn, nkFastAsgn:
-      value(n[1])
-    of nkCall, nkCommand:
-      # (`f(a, p)` and `a.f(p)`: the parameter each argument is)
-      var callee = ""
-      var shift = -1
-      if n[0].kind == nkIdent: callee = n[0].ident.s
-      elif n[0].kind == nkDotExpr and n[0][1].kind == nkIdent:
-        (callee = n[0][1].ident.s; shift = 0)
-      let closures = closureParams.getOrDefault(callee)
-      for i in 1 ..< n.len:
-        if n[i].kind == nkIdent and i + shift in closures: continue
-        value(n[i])
-    of nkCast:
-      if n.len == 2: value(n[1])
-    of nkIdentDefs, nkConstDef:
-      value(n[^1])
-    else: discard
-    for i in 0 ..< n.safeLen: collect(n[i])
-  for m in mods: collect(m.tree)
-  const own = ["def", "cpdef", "cdecl", "importc", "property", "setter",
-    "inline", "compileTime", "classmethod"]
-  for m in mods.mitems:
-    for n in m.tree:
-      if n.kind notin {nkProcDef, nkFuncDef} or
-          n[genericParamsPos].kind != nkEmpty or n[bodyPos].kind == nkEmpty:
-        continue
-      var name = n[namePos]
-      if name.kind == nkPostfix: name = name[1]
-      if name.kind != nkIdent or name.ident.s notin handed: continue
-      if n[paramsPos].kind == nkFormalParams and
-          mentions(n[paramsPos], ["auto", "typedesc"]):
-        continue
-      let pragma = n[pragmasPos]
-      if pragma.kind == nkPragma:
-        var skip = false
-        for p in pragma:
-          let head = if p.kind in {nkExprColonExpr, nkCall} and p.len > 0: p[0]
-                     else: p
-          if head.kind == nkIdent and head.ident.s in own: skip = true
-        let (l, c) = (lineOf(pragma), colOf(pragma) - 1)
-        if not skip and l in 1 .. m.lines.len and
-            m.lines[l - 1].continuesWith("{.", c):
-          m.edits.add (l, c + 2, 0, "cdecl, ")
-      else:
-        # before the `=` of the body
-        var at = (high(int), high(int))
-        firstPos(n[bodyPos], at)
-        var (l, c) = (at[0], at[1] - 2)
-        var found = false
-        while l >= lineOf(n) and l in 1 .. m.lines.len and not found:
-          c = min(c, m.lines[l - 1].len - 1)
-          while c >= 0 and m.lines[l - 1][c] != '=': dec c
-          if c >= 0: found = true
-          else:
-            dec l
-            c = high(int)
-        if found: m.edits.add (l, c, 0, "{.cdecl.} ")
-
 proc kwargsEdits(mods: var seq[Module]) =
   ## `g.add("buffer", name = n, size = s)`, of a proc that takes
   ## `kwargs: PyKwargs`: the names that are none of its parameters are its
@@ -3171,7 +3081,6 @@ proc checkFiles*(files: seq[string]; modules: seq[string] = @[];
             structs.incl declName(def[0])
     for m in mods.mitems: m.structs = structs
   sharedMembers(mods, root)
-  callbackEdits(mods)
   kwargsEdits(mods)
   classesAsValues(mods, imports, root)
   let wanted = containerTypes(mods)

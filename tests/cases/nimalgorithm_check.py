@@ -41,3 +41,4 @@ got += m.harder([1, 2, 3, 2], ["a", "bb", "a", "c"], 2)
 assert len(got) == len(want), (len(got), len(want))
 for i, (g, w) in enumerate(zip(got, want)):
     assert g == w, (i, g, w)
+assert m.procsGiven(9) == "1a18181812" and m.procsGiven(30) == "3a60606033", m.procsGiven(9)

@@ -1939,6 +1939,12 @@ proc obj(e: var Emitter; n: PNode): string =
   ## to C for a parameter, wanted as an object, is the object: Python passes
   ## it as it is.)
   var n = n
+  if n.kind in {nkHiddenStdConv, nkHiddenSubConv, nkConv} and n.len == 2 and
+      n.typ != nil and n.typ.skipTypes(abstractInst).kind == tyProc and
+      n.typ.skipTypes(abstractInst).callConv == ccClosure:
+    # (a proc given where a closure is expected: the closure of it, which
+    # is an object, no global of Python's by the proc's name)
+    return e.expr(n)
   let attr = e.boxedAttr(n)
   if attr.len > 0: return attr
   if n.kind == nkSym and n.sym.id in e.fn.ucs4:
