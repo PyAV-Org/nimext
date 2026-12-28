@@ -5966,8 +5966,13 @@ proc callProc(e: var Emitter; n: PNode; s: PSym): string =
       let (a, b) = (e.cVar(e.cType(n.typ, n)), e.cVar(e.cType(n.typ, n)))
       e.ln a & " = " & e.expr(n[1]) & ";"   # (the first, before the second runs)
       e.ln b & " = " & e.expr(n[2]) & ";"
-      # (Nim's: `if x <= y: x else: y`, and `if y <= x: x else: y`; which
-      # of `0.0` and `-0.0` that gives is the C compiler's, as of Nim's C)
+      let ft = n.typ.skipTypes(abstractRange + {tyGenericInst, tyAlias})
+      if ft.kind in {tyFloat .. tyFloat64}:
+        # (of floats, IEEE 754-2019's `minimum` and `maximum`, as Nim's: a
+        # NaN is the result, and the zeros' tie is by their sign)
+        return "__ntc_f" & s.name.s & (if ft.kind == tyFloat32: "32" else: "64") &
+          "(" & a & ", " & b & ")"
+      # (Nim's: `if x <= y: x else: y`, and `if y <= x: x else: y`)
       return (if s.name.s == "min": "(" & a & " <= " & b else: "(" & b & " <= " & a) &
         " ? " & a & " : " & b & ")"
     if s.name.s in ["min", "max"] and n.len == 3 and isPy(n.typ):

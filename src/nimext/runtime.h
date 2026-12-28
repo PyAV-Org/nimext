@@ -3362,6 +3362,46 @@ static int __ntc_nclo_tr(void *d, visitproc visit, void *arg) {
   return 0;
 }
 static void __ntc_nclo_cl(void *d) { Py_CLEAR(((__ntc_nclo *)d)->env); }
+/* Nim's `min` and `max` of floats, IEEE 754-2019's `minimum` and `maximum`:
+   a NaN is the result, and of the two zeros `min` gives -0.0 and `max`
+   +0.0, whichever is first (equal operands have the same bits, but the
+   zeros, whose sign bit says). */
+static double __ntc_fmin64(double x, double y) {
+  uint64_t a, b;
+  if (x != x) return x;
+  if (y != y) return y;
+  if (x < y) return x;
+  if (y < x) return y;
+  memcpy(&a, &x, sizeof a); memcpy(&b, &y, sizeof b); a |= b;
+  memcpy(&x, &a, sizeof x); return x;
+}
+static double __ntc_fmax64(double x, double y) {
+  uint64_t a, b;
+  if (x != x) return x;
+  if (y != y) return y;
+  if (y < x) return x;
+  if (x < y) return y;
+  memcpy(&a, &x, sizeof a); memcpy(&b, &y, sizeof b); a &= b;
+  memcpy(&x, &a, sizeof x); return x;
+}
+static float __ntc_fmin32(float x, float y) {
+  uint32_t a, b;
+  if (x != x) return x;
+  if (y != y) return y;
+  if (x < y) return x;
+  if (y < x) return y;
+  memcpy(&a, &x, sizeof a); memcpy(&b, &y, sizeof b); a |= b;
+  memcpy(&x, &a, sizeof x); return x;
+}
+static float __ntc_fmax32(float x, float y) {
+  uint32_t a, b;
+  if (x != x) return x;
+  if (y != y) return y;
+  if (y < x) return x;
+  if (x < y) return y;
+  memcpy(&a, &x, sizeof a); memcpy(&b, &y, sizeof b); a &= b;
+  memcpy(&x, &a, sizeof x); return x;
+}
 static int __ntc_nclo_eq(PyObject *a, PyObject *b) {
   if (a == b) return 1;
   if (!a || !b) return 0;

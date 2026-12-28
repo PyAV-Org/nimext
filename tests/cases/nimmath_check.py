@@ -44,3 +44,12 @@ except Exception:
     pass
 else:
     raise AssertionError("fac(-1) gave a value")
+import math as _math
+_nan = float("nan")
+for _f in (m.floatMinMax, m.floatMinMax32):
+    for _a, _b in ((0.0, _nan), (_nan, 0.0)):
+        assert all(_math.isnan(v) for v in _f(_a, _b)), (_a, _b, _f(_a, _b))
+    for _a, _b in ((0.0, -0.0), (-0.0, 0.0)):
+        _lo, _hi = _f(_a, _b)
+        assert _math.copysign(1, _lo) == -1 and _math.copysign(1, _hi) == 1, (_a, _b)
+    assert _f(2.0, -3.0) == (-3.0, 2.0) and _f(2.0, 2.0) == (2.0, 2.0)

@@ -32,3 +32,8 @@ proc basics*(x: float, n: int): seq[string] {.def.} =
 proc bad*(n: int): int {.def.} =
   # (Nim's own checks: a `Defect`, Python's error)
   fac(n)
+
+# `min` and `max` of floats: IEEE 754-2019's `minimum` and `maximum`, as
+# Nim's. A NaN is the result; `min` of the zeros is -0.0 and `max` +0.0.
+proc floatMinMax*(a, b: float): (float, float) {.def.} = (min(a, b), max(a, b))
+proc floatMinMax32*(a, b: float32): (float32, float32) {.def.} = (min(a, b), max(a, b))
