@@ -73,4 +73,8 @@ for call, args, exc in ((mods_use.seedOf, (-1,), ValueError), (mods_use.sproutOf
     else:
         raise AssertionError((call, args))
 gc.collect()
+t = mods_use.tightOf(5, "nm")
+assert type(t) is mods_use.Tight and t.w == 5 and t.got == ((5, "nm"), {}), t.got
+assert t.got == mods_use.Tight(5, "nm").got
+assert mods_use.hardOf(3).w == 4 == mods_use.Hard(3, "h").w
 print("mods_use: all checks passed")

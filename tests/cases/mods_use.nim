@@ -1,6 +1,6 @@
 ## Another module's procs, called as C functions, and its classes: their
 ## fields and methods, and a subclass of one here.
-from mods_base import Counter, twice, label, mustBePositive, reset, limit, registry, Sealed, history, Span, span, widened, corners, Seed
+from mods_base import Counter, twice, label, mustBePositive, reset, limit, registry, Sealed, history, Span, span, widened, corners, Seed, Loose, Deaf
 
 type Stepper* = ref object of Counter
   step*: cint
@@ -112,3 +112,12 @@ proc sproutOf*(n: cint; tag: PyStr): Sprout {.def.} = Sprout(n, tag)
 proc sproutAny*(n, tag: PyObject): Sprout {.def.} = Sprout(n, tag)
 proc sproutLit*(): Sprout {.def.} = Sprout(7, "lit")
 proc sproutWide*(n: int64): Sprout {.def.} = Sprout(n, "wide")
+
+type Tight* = ref object of Loose
+  w* {.public.}: cint
+type Hard* = ref object of Deaf
+  w* {.public.}: cint
+proc `=cinit`(self: Tight; w: cint; name: PyStr) = self.w = w
+proc `=cinit`(self: Hard; w: cint; name: PyStr) = self.w = w + self.heard
+proc tightOf*(w: cint; name: PyStr): Tight {.def.} = Tight(w, name)
+proc hardOf*(w: cint): Hard {.def.} = Hard(w, "h")

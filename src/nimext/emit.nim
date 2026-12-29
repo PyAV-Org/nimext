@@ -4420,9 +4420,7 @@ proc directNew(e: var Emitter; n, call: PNode): string =
     b = b.base
   var initOf: PSym = nil
   for k in chain:
-    if k.cinit != nil:
-      if kwargsCinit(k.cinit): return ""
-      takers.add k.cinit
+    if k.cinit != nil: takers.add k.cinit
     if k.init != nil: initOf = k.init
   if initOf != nil: takers.add initOf
   var args: seq[PNode]
@@ -4435,6 +4433,7 @@ proc directNew(e: var Emitter; n, call: PNode): string =
   for f in takers:
     let ps = f.typ.n
     if f.name.s == "=cinit" and ps.len == 2: continue   # (`self` alone)
+    if kwargsCinit(f): continue   # (`*args, **kwargs`: whatever is given)
     if ps.len - 2 != args.len: return ""
     for j in 2 ..< ps.len:
       let t = ps[j].typ
@@ -4460,7 +4459,24 @@ proc directNew(e: var Emitter; n, call: PNode): string =
   for f in takers:
     let ps = f.typ.n
     var given = @[o]
-    if not (f.name.s == "=cinit" and ps.len == 2):
+    if kwargsCinit(f):
+      # (the arguments' tuple, and a dict of no keyword: each made only if
+      # the body reads it, as the class's own call has them)
+      let body = f.ast[bodyPos]
+      if body.readsSym(ps[2].sym):
+        var all: seq[string]
+        for i in 0 ..< args.len:
+          if objs[i].len == 0:
+            objs[i] = if args[i].kind in {nkIntLit .. nkInt64Lit, nkFloatLit .. nkFloat64Lit}: e.obj(args[i])
+                      else: e.objTmp(e.box(args[i].typ, cvals[i], n), n)
+          all.add objs[i]
+        # (of its own references: the objects are passed on after it)
+        let t = e.objTmp("PyTuple_New(" & $all.len & ")", n)
+        for i, v in all: e.ln "PyTuple_SetItem(" & t & ", " & $i & ", Py_NewRef(" & v & "));"
+        given.add t
+      else: given.add "__ntc_empty_tuple"
+      given.add(if body.readsSym(ps[3].sym): e.objTmp("PyDict_New()", n) else: "Py_None")
+    elif not (f.name.s == "=cinit" and ps.len == 2):
       for j in 2 ..< ps.len:
         let t = ps[j].typ
         let i = j - 2

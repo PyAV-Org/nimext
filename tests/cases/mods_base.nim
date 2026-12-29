@@ -96,3 +96,15 @@ proc `=cinit`(self: Seed; n: cint; tag: PyStr) =
   self.seen = PyList()
   self.seen.append("seed")
 
+# One whose `=cinit` takes whatever is given, as a base that leaves the
+# arguments to its subclasses does; one reads them, one does not.
+type Loose* = ref object of RootObj
+  got* {.public.}: PyObject
+type Deaf* = ref object of RootObj
+  heard* {.public.}: cint
+
+proc `=cinit`(self: Loose; args: varargs[PyObject]; kwargs: PyKwargs) =
+  self.got = (args, kwargs)
+proc `=cinit`(self: Deaf; args: varargs[PyObject]; kwargs: PyKwargs) =
+  self.heard = 1
+
