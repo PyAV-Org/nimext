@@ -1068,7 +1068,10 @@ proc cType(e: var Emitter; t: PType; n: PNode = nil): string =
   of tyGenericInst:
     let head = t.genericHead
     if head != nil and head.sym != nil and head.sym.name.s in ["Const", "Cconst"]:
-      "const " & e.cType(t.skipModifier, n)
+      # (after a pointer's `*`, whose own `const` it is: one in front would be
+      # its target's, `const T * const *` of `ptr Const[ptr Const[T]]`)
+      let inner = e.cType(t.skipModifier, n)
+      if inner.endsWith("*"): inner & " const" else: "const " & inner
     else: e.cType(t.skipModifier, n)
   of tyAlias, tySink, tyDistinct, tyTypeDesc: e.cType(t.skipModifier, n)
   of tyPtr, tyVar, tyLent:

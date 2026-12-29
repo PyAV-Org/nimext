@@ -496,6 +496,25 @@ proc sortedThree*(a, b, c: cint): PyTuple {.def.} =
   var first: ptr Const[void] = addr v[0]
   (v[0], v[1], v[2], first == cast[ptr Const[void]](addr v[0]))
 
+# `Const` of a pointer: C's `T * const`, the `const` after the `*` (as
+# libavformat's `const struct AVCodecTag * const *codec_tag`)
+proc strtol(s: ptr Const[cchar]; last: ptr Const[ptr cchar]; base: cint): clong {.importc, header: "stdlib.h", nogil.}
+
+proc secondOf(table: ptr Const[ptr Const[cint]]): cint =
+  let rows: ptr Const[ptr Const[cint]] = table
+  let both = cast[ptr UncheckedArray[Const[ptr Const[cint]]]](rows)
+  let row: ptr Const[cint] = both[1]
+  row[]
+
+proc constPtrs*(a, b: cint): PyTuple {.def.} =
+  var x = a
+  var y = b
+  var both: array[2, ptr cint] = [addr x, addr y]
+  let table = cast[ptr Const[ptr Const[cint]]](addr both[0])
+  let fn: Const[proc (table: ptr Const[ptr Const[cint]]): cint {.nimcall.}] = secondOf
+  let digits: array[3, char] = ['4', '2', '\0']
+  (secondOf(table), fn(table), strtol(addr digits[0], nil, 10))
+
 # a nested tuple unpacked over a literal list
 proc nestedOver*(): PyList {.def.} =
   result = PyList()

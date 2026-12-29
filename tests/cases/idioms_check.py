@@ -165,6 +165,7 @@ for _ in range(3):
         raise AssertionError("gilRaised(-1)")
 assert len(idioms.Counted(4)) == 5
 assert idioms.sortedThree(3, -1, 2) == (-1, 2, 3, True)
+assert idioms.constPtrs(5, 8) == (8, 8, 42)
 assert idioms.nestedOver() == [7, 34]
 assert idioms.earlyOut() == 1
 assert idioms.unsetMood() == 1
