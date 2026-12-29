@@ -374,6 +374,27 @@ proc boxLabel*(o: PyObject): PyObject {.def.} =
     else: raise TypeError("a str or a Box")
   (b.label, again.label)
 
+# an object variable read for the last time gives its reference away; one
+# a loop reads again, or a `defer` reads after, keeps it
+proc movedOut*(o: PyObject): PyObject {.def.} =
+  var held: PyObject = [o]
+  let kept: PyObject = held
+  kept
+
+proc movedLoop*(n: cint): PyObject {.def.} =
+  var cur = PyList()
+  cur.append(0)
+  var last: PyObject = nil
+  for i in 0 ..< n:
+    last = cur
+  last
+
+proc movedDefer*(log: PyList): PyObject {.def.} =
+  let x = PyList()
+  x.append(1)
+  defer: log.append(x)
+  result = x
+
 type Keeper {.final.} = ref object of RootObj
   items: PyList
 

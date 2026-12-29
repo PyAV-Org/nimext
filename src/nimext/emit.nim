@@ -7437,6 +7437,32 @@ proc movedItem(e: var Emitter; src: PNode): string =
   if later(body): return ""
   name & ".f" & $k
 
+proc movedLocal(e: var Emitter; src: PNode; dst: string; t: PType): string =
+  ## The proc's own object variable that `src` reads for the last time (see
+  ## `lastRead`), whose reference `dst` takes over, as Nim moves it; else "".
+  ## (Not one a `defer` reads, which runs after; nor one borrowed, or shared
+  ## with a closure or a generator's frame.)
+  var v = src
+  while v.kind in {nkHiddenStdConv, nkHiddenSubConv} and v.len == 2: v = v[1]
+  if v.kind != nkSym or not isPy(v.typ) or not isPy(src.typ): return ""
+  let s = v.sym
+  if s.kind notin {skLet, skVar} or sfGlobal in s.flags or
+      s.typ.kind in {tyVar, tyLent} or s.id in e.envField or e.fn.gen or
+      e.fn.inl.len > 0 or e.isCursor(s) or e.fn.sym == nil or
+      e.fn.resultSym != nil and s.id == e.fn.resultSym.id:
+    return ""
+  let name = e.localName(s)
+  if name == dst or name notin e.fn.objVars or e.needsCopy(src, t) or
+      not e.lastRead(v, s):
+    return ""
+  proc deferred(x: PNode; inside = false): bool =
+    if x.kind == nkSym: return inside and x.sym.id == s.id
+    for i in 0 ..< x.safeLen:
+      if deferred(x[i], inside or x.kind == nkDefer): return true
+  if deferred(e.fn.sym.ast[bodyPos]): return ""
+  if e.expr(src) != name: return ""
+  name
+
 proc assignInto(e: var Emitter; dst: string; t: PType; src: PNode) =
   ## `dst = src`, where `src` may be a value that statements make (an `if`
   ## or `case` of values): the assignment goes into each of its branches.
@@ -7518,6 +7544,10 @@ proc assignValue(e: var Emitter; dst: string; t: PType; src: PNode) =
     # `let (a, b) = t` moves it)
     e.ln "__NTC_SET(" & dst & ", " & f & ");"
     e.ln f & " = NULL;"
+  elif isPy(t) and (let m = e.movedLocal(src, dst, t); m.len > 0):
+    # (the last read of an object variable of the proc: taken, not shared)
+    e.ln "__NTC_SET(" & dst & ", " & m & ");"
+    e.ln m & " = NULL;"
   elif isPy(t):
     let c = if isPy(src.typ) or src.typ == nil or
                  src.typ.skipTypes(abstractVarRange).kind != tyString: e.stored(src, t)

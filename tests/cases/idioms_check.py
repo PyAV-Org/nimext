@@ -120,6 +120,9 @@ assert idioms.zeros(3) == [0, 0, 0]
 assert idioms.negatedFirst((1, 2, 3)) == (-1, 2, 3)
 assert idioms.nones(2) == [None, None] and idioms.nones(1) == [None]
 assert idioms.picked([1, 2], "x") == [1, 2] and idioms.picked(3, "x") == [3]
+assert idioms.movedOut(5) == [5] and idioms.movedLoop(3) == [0] and idioms.movedLoop(0) is None
+log = []
+assert idioms.movedDefer(log) == [1] and log == [[1]]
 assert idioms.boxLabel("x") == ("x", "x") and idioms.boxLabel(idioms.Box("y")) == ("y", "y")
 try:
     idioms.boxLabel(3)
