@@ -1381,6 +1381,14 @@ proc procName(e: var Emitter; s: PSym): string =
       let conv = if s.typ.callConv == ccStdCall: "__stdcall " else: ""
       return "((" & e.signature(s, "(" & conv & "*)", names = false) & ")" &
         s.loc.snippet & ")"
+    # (Nim's library seeks a file by an `int64` with `fseek` and `ftell` on
+    # a Windows that is not x86-64's, whose `long` is 32 bits: the 64-bit
+    # ones, which every Windows C library has, whatever its machine)
+    let ps = s.typ.n
+    proc is64(t: PType): bool =
+      t != nil and t.skipTypes(abstractRange + {tyGenericInst, tyAlias}).kind == tyInt64
+    if s.loc.snippet == "fseek" and ps.len == 4 and is64(ps[2].typ): return "_fseeki64"
+    if s.loc.snippet == "ftell" and ps.len == 2 and is64(s.typ.returnType): return "_ftelli64"
     return s.loc.snippet
   if s.id in e.procNames: return e.procNames[s.id]
   result = "__ntc_f_" & mangle(e.modName) & "_" & mangle(s.name.s)
