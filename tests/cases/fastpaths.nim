@@ -316,8 +316,7 @@ proc highChar(): PyList {.def.} =
   result.add(int(a) + 1)
 
 # Python's library where C has the same, called by position: C's call
-import py/os
-import py/weakref
+import py/[os, weakref]
 from py/builtins import sorted
 from py/threading import get_ident
 proc fsPath(x: PyObject): PyObject {.def.} = os.fspath(x)

@@ -171,13 +171,28 @@ proc rewritePyImports*(source: string): (string, bool) =
     let body = code.strip
     let indent = line[0 ..< line.len - line.strip(trailing = false).len]
     if body.startsWith("import py/"):
-      let parts = body["import py/".len .. ^1].splitWhitespace
-      if parts.len notin [1, 3] or (parts.len == 3 and parts[1] != "as") or
-          not validModule(parts[0]):
-        continue
-      let name = if parts.len == 3: parts[2] else: parts[0].split('/')[^1]
-      line = indent & "let " & name & " = pyImport(" &
-        parts[0].replace("/", ".").replace("`", "").escape & ")"
+      # (one module, or several: `import py/[os, weakref]`, `import py/os, py/re`)
+      let rest = body["import py/".len .. ^1].strip
+      var items: seq[string]
+      if rest.startsWith("[") and rest.endsWith("]"):
+        items = rest[1 .. ^2].split(',')
+      else:
+        items = rest.split(',')
+        for i in 1 ..< items.len:
+          let item = items[i].strip
+          items[i] = if item.startsWith("py/"): item[3 .. ^1] else: ""
+      var lets: seq[string]
+      for item in items:
+        let parts = item.splitWhitespace
+        if parts.len notin [1, 3] or (parts.len == 3 and parts[1] != "as") or
+            not validModule(parts[0]):
+          lets.setLen 0
+          break
+        let name = if parts.len == 3: parts[2] else: parts[0].split('/')[^1]
+        lets.add "let " & name & " = pyImport(" &
+          parts[0].replace("/", ".").replace("`", "").escape & ")"
+      if lets.len == 0: continue
+      line = indent & lets.join("; ")
       changed = true
     elif body.startsWith("from py/"):
       let rest = body["from py/".len .. ^1]
