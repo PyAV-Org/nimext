@@ -1,6 +1,6 @@
 ## Another module's procs, called as C functions, and its classes: their
 ## fields and methods, and a subclass of one here.
-from mods_base import Counter, twice, label, mustBePositive, reset, limit, registry, Sealed, history, Span, span, widened, corners, Seed, Loose, Deaf
+from mods_base import Counter, twice, label, mustBePositive, reset, limit, registry, Sealed, history, Span, span, widened, corners, Seed, Loose, Deaf, Opted
 
 type Stepper* = ref object of Counter
   step*: cint
@@ -121,3 +121,14 @@ proc `=cinit`(self: Tight; w: cint; name: PyStr) = self.w = w
 proc `=cinit`(self: Hard; w: cint; name: PyStr) = self.w = w + self.heard
 proc tightOf*(w: cint; name: PyStr): Tight {.def.} = Tight(w, name)
 proc hardOf*(w: cint): Hard {.def.} = Hard(w, "h")
+
+proc optedOf*(a: cint): PyTuple {.def.} =
+  (Opted(a).got, Opted(a, 2).got, Opted(a, 2, false, "n").got, Opted(a, 2, false, "n", 5, 6).got)
+# an `if` of a list, a tuple, a dict or bytes: by its size
+proc sizeTruths*(l: PyList; t: PyTuple; d: PyDict; b: PyBytes; n: OrNone[PyDict]): PyList {.def.} =
+  result = PyList()
+  result.append(if l: 1 else: 0)
+  result.append(if t: 1 else: 0)
+  result.append(if d: 1 else: 0)
+  result.append(if b: 1 else: 0)
+  result.append(if n: 1 else: 0)

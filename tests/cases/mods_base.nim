@@ -108,3 +108,11 @@ proc `=cinit`(self: Loose; args: varargs[PyObject]; kwargs: PyKwargs) =
 proc `=cinit`(self: Deaf; args: varargs[PyObject]; kwargs: PyKwargs) =
   self.heard = 1
 
+# One whose `=cinit` has defaults, which a call that leaves them out has
+type Opted* = ref object of RootObj
+  got* {.public.}: PyObject
+
+proc `=cinit`(self: Opted; a: cint; b: cint = 7; flag: bool = true; name: PyObject = "dflt";
+              extra: PyObject = nil; big: PyObject = 3) =
+  self.got = (a, b, flag, name, extra, big)
+

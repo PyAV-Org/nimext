@@ -245,6 +245,12 @@ for bad, exc in (((1,), IndexError), ([], IndexError), ({}, KeyError), (5, TypeE
         pass
     else:
         raise AssertionError(bad)
+assert m.isJpeg("a.jpg") and m.isJpeg("a.jpeg") and not m.isJpeg("a.png")
+assert m.jpgOr("a.jpg", 5) is True and m.jpgOr("a.png", 5) == 5 and m.jpgOr("a.png", None) is None
+assert m.jpgAnd("a.jpg", 5) == 5 and m.jpgAnd("a.png", 5) is False and m.jpgAnd("a.jpg", []) == []
+assert m.aToZ("abz") is True and m.aToZ("ab") is False and m.aToZ("bz") is False
+one, two = [], [1]
+assert m.firstFull(one, two) is two and m.firstFull(two, one) is two and m.firstFull(one, one) is one
 d, xs = m.storeBoth("k")
 assert xs == ["k"] and d == {"k": xs}
 assert m.startsHe("hello") and not m.startsHe("x")

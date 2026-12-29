@@ -428,3 +428,14 @@ proc storeBoth(k: PyObject): PyTuple {.def.} =
   (d, xs)
 # `o[1]` of an object, a literal index: a tuple's or a list's own item
 proc secondOf(o: PyObject): PyObject {.def.} = o[1]
+
+# `a or b`, `a and b` of C truths (a str's `endswith`): C's, with no bool
+# object between them; with an object, Python's value still
+proc isJpeg(name: PyStr): bool {.def.} =
+  if name.endswith(".jpg") or name.endswith(".jpeg"): return true
+  false
+proc jpgOr(name: PyStr; o: PyObject): PyObject {.def.} = name.endswith(".jpg") or o
+proc jpgAnd(name: PyStr; o: PyObject): PyObject {.def.} = name.endswith(".jpg") and o
+proc aToZ(name: PyStr): PyBool {.def.} = name.startswith("a") and name.endswith("z")
+proc firstFull(a, b: PyList): PyObject {.def.} = a or b
+

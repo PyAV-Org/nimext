@@ -77,4 +77,10 @@ t = mods_use.tightOf(5, "nm")
 assert type(t) is mods_use.Tight and t.w == 5 and t.got == ((5, "nm"), {}), t.got
 assert t.got == mods_use.Tight(5, "nm").got
 assert mods_use.hardOf(3).w == 4 == mods_use.Hard(3, "h").w
+O = mods_base.Opted
+assert mods_use.optedOf(1) == (O(1).got, O(1, 2).got, O(1, 2, False, "n").got, O(1, 2, False, "n", 5, 6).got)
+assert mods_use.optedOf(1)[0] == (1, 7, True, "dflt", None, 3)
+assert mods_use.sizeTruths([], (), {}, b"", None) == [0, 0, 0, 0, 0]
+assert mods_use.sizeTruths([0], (0,), {0: 0}, b"\0", {}) == [1, 1, 1, 1, 0]
+assert mods_use.sizeTruths([0], (0,), {0: 0}, b"\0", {1: 1}) == [1, 1, 1, 1, 1]
 print("mods_use: all checks passed")

@@ -2230,15 +2230,29 @@ proc enumValue(e: var Emitter; t: PType; position: int; n: PNode): string =
   $position
 
 
+const boolObjEnd = " ? Py_True : Py_False)"
+
+proc truthCall(t: PType; o: string): string =
+  ## C for whether the object `o`, of the type `t`, is true: a str's by its
+  ## length and a list's, tuple's, dict's or bytes' by its size (see
+  ## runtime.h); any other's as Python has it.
+  case builtinOf(t)
+  of "str": "__ntc_str_truth(" & o & ")"
+  of "list": "__ntc_size_truth(" & o & ", 2)"
+  of "tuple": "__ntc_size_truth(" & o & ", 3)"
+  of "dict": "__ntc_size_truth(" & o & ", 5)"
+  of "bytes": "__ntc_size_truth(" & o & ", 6)"
+  else: "PyObject_IsTrue(" & o & ")"
+
 proc truthOf(e: var Emitter; n: PNode): string =
   ## Whether `n` is true, as Python has it of an object: 1 or 0 (an error
   ## leaves).
   if not isPy(n.typ): return "((" & e.expr(n) & ") != 0)"   # (not `? 1 : 0`, of a constant clang finds a branch unreached)
   let o = e.obj(n)
+  if o.startsWith("(") and o.endsWith(boolObjEnd) and o.count('?') == 1:
+    return o[1 ..< o.len - boolObjEnd.len]   # (one of `boolObj`'s: its C value)
   result = e.cVar("int")
-  # (of a str: its length's, see runtime.h)
-  e.ln result & (if builtinOf(n.typ) == "str": " = __ntc_str_truth(" else: " = PyObject_IsTrue(") &
-    o & ");"
+  e.ln result & " = " & truthCall(n.typ, o) & ";"
   e.chk(result & " < 0", n)
 
 proc deletedLocals(n: PNode; into: var HashSet[int]) =
@@ -4400,6 +4414,38 @@ proc classMethodCall(e: var Emitter; n: PNode; c: ClassInfo): string =
   elif isPy(ret): r
   else: e.box(ret, r, n)
 
+proc defaultArg(e: var Emitter; p: PSym; n: PNode): string =
+  ## A parameter's default, where it is a literal, as C passes it (an
+  ## object's a constant, the module's); else "".
+  if p.ast == nil or p.ast.kind == nkEmpty: return ""
+  var lit = p.ast
+  while lit.kind in {nkHiddenStdConv, nkHiddenSubConv, nkConv, nkHiddenCallConv} and
+      lit.len == 2: lit = lit[1]
+  if lit.kind in nkCallKinds and lit.len == 2 and lit[0].kind == nkSym and
+      lit[0].sym.kind == skConverter: lit = lit[1]
+  let isBool = lit.typ != nil and lit.typ.skipTypes(abstractRange).kind == tyBool
+  if isPy(p.typ):
+    case lit.kind
+    of nkIntLit .. nkInt64Lit:
+      if isBool: (if lit.intVal != 0: "Py_True" else: "Py_False")
+      else: e.konst('i', $lit.intVal)
+    of nkStrLit .. nkTripleStrLit: e.konst('s', lit.strVal)
+    of nkNilLit: "Py_None"
+    of nkSym:
+      if lit.sym.kind == skEnumField and isBool:
+        (if lit.sym.position != 0: "Py_True" else: "Py_False")
+      else: ""
+    else: ""
+  else:
+    let k = p.typ.skipTypes(abstractRange + {tyGenericInst, tyAlias}).kind
+    case lit.kind
+    of nkIntLit .. nkInt64Lit:
+      if k in {tyBool, tyInt .. tyInt64, tyUInt .. tyUInt64}: e.castTo(p.typ, $lit.intVal, n)
+      else: ""
+    of nkSym:
+      if lit.sym.kind == skEnumField and k == tyBool: $lit.sym.position else: ""
+    else: ""
+
 proc directNew(e: var Emitter; n, call: PNode): string =
   ## `C(args)` of a class of the run's, by the class's own name and of
   ## positional arguments alone, one for each parameter: the object made,
@@ -4442,9 +4488,11 @@ proc directNew(e: var Emitter; n, call: PNode): string =
     let ps = f.typ.n
     if f.name.s == "=cinit" and ps.len == 2: continue   # (`self` alone)
     if kwargsCinit(f): continue   # (`*args, **kwargs`: whatever is given)
-    if ps.len - 2 != args.len: return ""
+    if ps.len - 2 < args.len: return ""
     for j in 2 ..< ps.len:
       let t = ps[j].typ
+      # (one not given: its default, a literal's)
+      if j - 2 >= args.len and e.defaultArg(ps[j].sym, n).len == 0: return ""
       if isMarker(t) or t.kind == tyVarargs or typeToString(t) == "PyKwargs": return ""
       if e.refBoxed(t): return ""
       if not isPy(t) and kindC(t) notin scalars: return ""
@@ -4488,6 +4536,9 @@ proc directNew(e: var Emitter; n, call: PNode): string =
       for j in 2 ..< ps.len:
         let t = ps[j].typ
         let i = j - 2
+        if i >= args.len:
+          given.add e.defaultArg(ps[j].sym, n)
+          continue
         let same = not isPy(t) and cvals[i].len > 0 and
           t.skipTypes({tyGenericInst, tyAlias}).kind != tyRange and
           args[i].typ.skipTypes({tyGenericInst, tyAlias}).kind != tyRange and
@@ -4528,7 +4579,6 @@ proc directNew(e: var Emitter; n, call: PNode): string =
     e.chk(fn & "(" & given.join(", ") & ") < 0", n)
   o
 
-const boolObjEnd = " ? Py_True : Py_False)"
 
 proc boolObj(c: string): string =
   ## Python's bool of the C value `c`, a borrowed reference (to an immortal
@@ -5548,9 +5598,31 @@ proc preludeCall(e: var Emitter; n: PNode; s: PSym): string =
       dec e.fn.ind
       e.ln "}"
       return e.heldTmp(r)
-    e.setObj(r, e.obj(n[1]))
+    let first = e.obj(n[1])
+    if first.startsWith("(") and first.endsWith(boolObjEnd) and first.count('?') == 1:
+      # (`a or b` of a C truth, `s.startswith(x)`'s: tested as C tests it,
+      # and of another, C's still, no object between them)
+      let c = e.cVar("int")
+      e.ln c & " = " & first[1 ..< first.len - boolObjEnd.len] & ";"
+      e.ln "if (" & (if isOr: "!" else: "") & c & ") {"
+      inc e.fn.ind
+      let second = e.obj(n[2])
+      if second.startsWith("(") and second.endsWith(boolObjEnd) and second.count('?') == 1:
+        e.ln c & " = " & second[1 ..< second.len - boolObjEnd.len] & ";"
+        dec e.fn.ind
+        e.ln "}"
+        return boolObj(c)
+      e.setObj(r, second)
+      dec e.fn.ind
+      e.ln "} else {"
+      inc e.fn.ind
+      e.setObj(r, boolObj(c))
+      dec e.fn.ind
+      e.ln "}"
+      return e.heldTmp(r)
+    e.setObj(r, first)
     let t = e.cVar("int")
-    e.ln t & " = PyObject_IsTrue(" & r & ");"
+    e.ln t & " = " & truthCall(n[1].typ, r) & ";"
     e.chk(t & " < 0", n)
     e.ln "if (" & (if isOr: "!" else: "") & t & ") {"
     inc e.fn.ind
@@ -5822,10 +5894,14 @@ proc convert(e: var Emitter; src: PNode; to: PType; n: PNode): string =
     if b.len > 0: e.castTo(to, b, n)   # (`int(b[i])`: the byte, C's)
     elif toKind == tyBool and (var v = src;
         while v.kind in {nkHiddenSubConv, nkHiddenStdConv, nkObjUpConv} and v.len > 0: v = v[^1]
-        builtinOf(v.typ) == "str"):
-      # (`if s:` of a str: whether it has a character, see runtime.h)
+        builtinOf(v.typ) in ["str", "list", "tuple", "dict", "bytes"]):
+      # (`if s:` of a str, `if xs:` of a list: whether it has an item, see
+      # runtime.h)
+      var inner = src
+      while inner.kind in {nkHiddenSubConv, nkHiddenStdConv, nkObjUpConv} and inner.len > 0:
+        inner = inner[^1]
       let t = e.cVar("int")
-      e.ln t & " = __ntc_str_truth(" & e.expr(src) & ");"
+      e.ln t & " = " & truthCall(inner.typ, e.expr(src)) & ";"
       e.chk(t & " < 0", n)
       t
     else: e.unboxed(to, e.expr(src), n)

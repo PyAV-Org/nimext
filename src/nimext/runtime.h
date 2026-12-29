@@ -1455,6 +1455,17 @@ static inline Py_ssize_t __ntc_len_of(PyObject *o, int kind) {
   return n;
 }
 
+/* Whether a list (kind 2), a tuple (3), a dict (5) or bytes (6) is true,
+   `if xs:`: an exact one's by its size, None's false; any other object's
+   (a subclass's) as Python has it. */
+static inline int __ntc_size_truth(PyObject *o, int kind) {
+  if (kind == 2 ? PyList_CheckExact(o) : kind == 3 ? PyTuple_CheckExact(o) :
+      kind == 5 ? PyDict_CheckExact(o) : PyBytes_CheckExact(o))
+    return (kind == 2 ? PyList_Size(o) : kind == 3 ? PyTuple_Size(o) :
+            kind == 5 ? PyDict_Size(o) : PyBytes_Size(o)) != 0;
+  return o == Py_None ? 0 : PyObject_IsTrue(o);
+}
+
 /* `a, *rest, z = seq`: out has before + 1 + after places */
 /* for k, v in d.items(), as Cython has it: an exact dict is walked with
    PyDict_Next, which is told by a length of 0 or more, and anything else
