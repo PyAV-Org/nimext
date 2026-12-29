@@ -6645,13 +6645,31 @@ proc exprRaw(e: var Emitter; n: PNode): string =
             if s.ast != nil and s.ast.kind == nkIdentDefs and s.ast[^1].kind != nkEmpty:
               # (a number, a character or an enum's value, `var on* = false`:
               # what C's variable starts as)
-              var v = s.ast[^1]
-              while v.kind in {nkHiddenStdConv, nkHiddenSubConv, nkConv} and v.len == 2: v = v[1]
-              if v.kind notin {nkCharLit .. nkFloat128Lit} and
+              proc plain(v: PNode): PNode =
+                result = v
+                while result.kind in {nkHiddenStdConv, nkHiddenSubConv, nkConv} and
+                    result.len == 2: result = result[1]
+              var v = plain(s.ast[^1])
+              if v.kind == nkSym and v.sym.kind == skConst and v.sym.astdef != nil:
+                v = plain(v.sym.astdef)   # (a constant's value, `DefaultRandSeed`)
+              if v.kind == nkObjConstr and not isPy(s.typ):
+                # (an object of numbers, `var state = Rand(a0: 1, a1: 2)`:
+                # C's initializer, each field by its name)
+                var fields: seq[string]
+                for i in 1 ..< v.len:
+                  let f = v[i]
+                  if f.kind != nkExprColonExpr or f[0].kind != nkSym or
+                      plain(f[1]).kind notin {nkCharLit .. nkFloat128Lit}:
+                    e.fail(n, "Nim's variable `" & s.name.s & "` (of " & moduleOf(s).name.s &
+                      "), which is given a value, is not done yet")
+                  fields.add "." & memberName(s.typ, f[0].sym) & " = " & e.expr(f[1])
+                first = " = {" & fields.join(", ") & "}"
+              elif v.kind notin {nkCharLit .. nkFloat128Lit} and
                   not (v.kind == nkSym and v.sym.kind == skEnumField):
                 e.fail(n, "Nim's variable `" & s.name.s & "` (of " & moduleOf(s).name.s &
                   "), which is given a value, is not done yet")
-              first = " = " & e.expr(s.ast[^1])
+              else:
+                first = " = " & e.expr(s.ast[^1])
             e.libGlobals.incl s.id
             e.globals.add "static " & e.decl(s.typ, name, n) & first & ";"
             if isPy(s.typ):
