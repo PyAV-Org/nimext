@@ -2131,6 +2131,12 @@ proc valueEdits(m: Module; classes, finals: HashSet[string]): seq[Edit] =
                 if c.kind == nkAddr: return true
             for c in b:
               if assigns(c, name): return true
+          proc reads(b: PNode; name: string): bool =
+            ## Whether a branch's value names `name`: one that does not is
+            ## the same with it narrowed or not, and is left as it is.
+            if b.kind == nkIdent: return b.ident.s == name
+            for c in b:
+              if reads(c, name): return true
           const values = {nkIdent, nkCall, nkDotExpr, nkBracketExpr, nkCast,
             nkPrefix, nkPar, nkObjConstr, nkCharLit .. nkTripleStrLit}
           if (branch.kind == nkElifBranch or
@@ -2140,6 +2146,7 @@ proc valueEdits(m: Module; classes, finals: HashSet[string]): seq[Edit] =
               cls.ident.s[0] in {'A' .. 'Z'} and pos[0] == lineOf(branch[0]) and
               first.kind in values and pos[0] in 1 .. m.lines.len and
               (at + 1 >= n.len or lineOf(n[at + 1]) > pos[0]) and
+              (branch.kind == nkElifBranch or reads(body, x.ident.s)) and
               '#' notin m.lines[pos[0] - 1] and
               pos[1] - 1 < m.lines[pos[0] - 1].len:
             # `elif x of C: x`, with the next branch on a line of its own (of
@@ -2153,6 +2160,7 @@ proc valueEdits(m: Module; classes, finals: HashSet[string]): seq[Edit] =
             # with `x` as a `C`.
             if x != nil and x.kind == nkIdent and cls.kind == nkIdent and
                 x.ident.s != "result" and cls.ident.s[0] in {'A' .. 'Z'} and
+                reads(body, x.ident.s) and
                 at + 1 < n.len and lineOf(n[at + 1]) == pos[0] and
                 pos[0] in 1 .. m.lines.len and colOf(n[at + 1]) > pos[1] and
                 m.lines[pos[0] - 1].continuesWith("el", colOf(n[at + 1]) - 1):
