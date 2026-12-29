@@ -9,7 +9,7 @@
 # A `when` is gone from the typed tree: its conditions are read from the
 # source's parse.
 
-import compiler/[idents, parser]
+import compiler/idents
 
 proc xrLine(e: Emitter; info: TLineInfo): string =
   ## The line of the checker's copy at `info`, where that is the module's
