@@ -436,6 +436,12 @@ static PyObject *__ntc_str_split(PyObject *s, PyObject *sep, PyObject *name) {
   return __ntc_callm(name, s, sep, NULL);
 }
 
+/* s.partition(sep) (dir 1), s.rpartition(sep) (-1): a tuple of three */
+static PyObject *__ntc_str_partition(PyObject *s, PyObject *sep, int dir, PyObject *name) {
+  if (s != Py_None) return dir > 0 ? PyUnicode_Partition(s, sep) : PyUnicode_RPartition(s, sep);
+  return __ntc_callm(name, s, sep, NULL);
+}
+
 /* A str's methods of an object of no type nimext knows (a `PyObject`): an
    exact str's as above, in C; any other object's (a subclass of str's
    too) its own, by name. Each a new reference. */
@@ -465,6 +471,12 @@ static PyObject *__ntc_any_affix(PyObject *o, PyObject *x, int dir, PyObject *na
   n = PyUnicode_GetLength(o);
   k = PyUnicode_GetLength(x);
   return dir < 0 ? PyUnicode_Substring(o, k, n) : PyUnicode_Substring(o, 0, n - k);
+}
+
+/* o.partition(x) (dir 1), o.rpartition(x) (-1) */
+static PyObject *__ntc_any_partition(PyObject *o, PyObject *x, int dir, PyObject *name) {
+  if (!PyUnicode_CheckExact(o) || !PyUnicode_Check(x)) return __ntc_callm(name, o, x, NULL);
+  return dir > 0 ? PyUnicode_Partition(o, x) : PyUnicode_RPartition(o, x);
 }
 
 static PyObject *__ntc_any_replace(PyObject *o, PyObject *a, PyObject *b, PyObject *name) {

@@ -4415,6 +4415,10 @@ proc knownMethod(e: var Emitter; recv: PNode; o, name: string; items: seq[PNode]
       if args.len > 1 or args.len == 1 and not isStr(0): return ""
       e.objTmp("__ntc_str_split(" & o & ", " & (if args.len == 0: "NULL" else: args[0].value) &
         ", " & nm & ")", n)
+    of "partition", "rpartition":
+      if args.len != 1 or not isStr(0): return ""
+      e.objTmp("__ntc_str_partition(" & o & ", " & args[0].value & ", " &
+        (if name == "partition": "1" else: "-1") & ", " & nm & ")", n)
     else: ""
   of "":
     # (an object of no type nimext knows: an exact str's in C, any other's
@@ -4444,6 +4448,10 @@ proc knownMethod(e: var Emitter; recv: PNode; o, name: string; items: seq[PNode]
       if args.len > 1: return ""
       e.objTmp("__ntc_any_split(" & o & ", " & (if args.len == 0: "NULL" else: args[0].value) &
         ", " & nm & ")", n)
+    of "partition", "rpartition":
+      if args.len != 1: return ""
+      e.objTmp("__ntc_any_partition(" & o & ", " & args[0].value & ", " &
+        (if name == "partition": "1" else: "-1") & ", " & nm & ")", n)
     else: ""
   of "dict":
     if name != "get" or args.len notin 1 .. 2: return ""

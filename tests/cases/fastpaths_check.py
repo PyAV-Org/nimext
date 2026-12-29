@@ -162,6 +162,21 @@ except TypeError:
 assert m.madeOf((1, 2, 2)) == ([1, 2, 2], (1, 2, 2), 2)
 assert m.scaled(2) == 3.0 and m.scaled(2.0) == 3.0
 assert m.splitOf("a b", None) == ["a", "b"] and m.splitOf("a,b", ",") == ["a", "b"]
+assert m.partOf("a:b:c", ":") == ("a", ":", "b:c") and m.partOf("abc", ":") == ("abc", "", "")
+assert m.rpartOf("a:b:c", ":") == ("a:b", ":", "c") and m.rpartOf("abc", ":") == ("", "", "abc")
+for bad, exc in ((lambda: m.partOf("abc", ""), ValueError), (lambda: m.partOf(None, ":"), AttributeError)):
+    try:
+        bad()
+    except exc:
+        pass
+    else:
+        raise AssertionError(exc)
+assert m.partAny("a:b:c", ":") == (("a", ":", "b:c"), ("a:b", ":", "c"))
+assert m.partAny(b"a:b:c", b":") == ((b"a", b":", b"b:c"), (b"a:b", b":", b"c"))
+class Parted(str):
+    def partition(self, sep):
+        return "own"
+assert m.partAny(Parted("a:b"), ":") == ("own", ("a", ":", "b"))
 assert m.startsHe("hello") and not m.startsHe("x")
 for f, args in [(m.splitOf, (None, ",")), (m.startsHe, (None,))]:
     try:

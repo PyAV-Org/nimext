@@ -157,6 +157,10 @@ proc scaled(o: PyObject): PyObject {.def.} = o * 1.5
 
 # a str's methods of None: Python's AttributeError
 proc splitOf(s: OrNone[PyStr]; sep: OrNone[PyStr]): PyList {.def.} = s.split(sep)
+# `s.partition(sep)` and `s.rpartition(sep)`: C's, of a str; an object's own
+proc partOf(s: OrNone[PyStr]; sep: PyStr): PyTuple {.def.} = s.partition(sep)
+proc rpartOf(s: PyStr; sep: PyStr): PyTuple {.def.} = s.rpartition(sep)
+proc partAny(o, sep: PyObject): PyObject {.def.} = (o.partition(sep), o.rpartition(sep))
 proc startsHe(s: OrNone[PyStr]): bool {.def.} = s.startswith("he")
 
 # two objects compared: Python's operator (of no identity shortcut); two
