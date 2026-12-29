@@ -150,7 +150,6 @@ proc counted3o(f: PyObject): int {.def.} =
   let xs: PyList = f()   # (of a subclass: Python's call is its)
   int(xs.count(3))
 proc upperOf(s: PyStr): PyStr {.def.} = s.upper()
-proc missing(s: PyStr): PyObject {.def.} = s.nosuch()
 proc madeOf(o: PyObject): PyTuple {.def.} = (PyList(o), PyTuple(o), len(PySet(o)))
 
 # a float literal: an object made once

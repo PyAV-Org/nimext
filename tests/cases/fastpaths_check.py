@@ -159,12 +159,6 @@ try:   # (Cython refuses the subclass; nimext calls its own method)
     assert m.counted3o(lambda: L([3])) == 99
 except TypeError:
     assert not m.__file__.endswith(".abi3t.so")
-try:
-    m.missing("x")
-except AttributeError:
-    pass
-else:
-    raise AssertionError("no AttributeError")
 assert m.madeOf((1, 2, 2)) == ([1, 2, 2], (1, 2, 2), 2)
 assert m.scaled(2) == 3.0 and m.scaled(2.0) == 3.0
 assert m.splitOf("a b", None) == ["a", "b"] and m.splitOf("a,b", ",") == ["a", "b"]

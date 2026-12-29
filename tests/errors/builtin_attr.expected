@@ -1,0 +1,8 @@
+builtin_attr.nim(4, 17) Error: undeclared field: 'parition' for type PyStr
+builtin_attr.nim(6, 17) Error: undeclared field: 'foobar' for type PyStr
+builtin_attr.nim(6, 27) Error: undeclared field: 'foobar' for type PyStr
+builtin_attr.nim(6, 37) Error: undeclared field: 'uper' for type PyStr
+builtin_attr.nim(9, 5) Error: undeclared field: 'apend' for type PyListOf[PyStr]
+builtin_attr.nim(11, 6) Error: undeclared field: 'itms' for type PyDict
+builtin_attr.nim(11, 27) Error: undeclared field: 'bit_lenght' for type PyInt
+builtin_attr.nim(11, 59) Error: undeclared field: 'cnt' for type PyTuple

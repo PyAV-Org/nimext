@@ -999,6 +999,227 @@ macro pyFieldCall*(o: untyped; name: static[string]; args: varargs[untyped]): un
     else: into.add pyArgOf(n)
   for arg in args: read(arg, result)
 
+const pyBuiltinAttrs = [
+  ("PyStr",
+    "__add__ __class__ __contains__ __delattr__ __dir__ __doc__ __eq__ __format__ " &
+    "__ge__ __getattribute__ __getitem__ __getnewargs__ __getstate__ __gt__ " &
+    "__hash__ __init__ __init_subclass__ __iter__ __le__ __len__ __lt__ __mod__ " &
+    "__mul__ __ne__ __new__ __reduce__ __reduce_ex__ __repr__ __rmod__ __rmul__ " &
+    "__setattr__ __sizeof__ __str__ __subclasshook__ capitalize casefold center " &
+    "count encode endswith expandtabs find format format_map index isalnum isalpha " &
+    "isascii isdecimal isdigit isidentifier islower isnumeric isprintable isspace " &
+    "istitle isupper join ljust lower lstrip maketrans partition removeprefix " &
+    "removesuffix replace rfind rindex rjust rpartition rsplit rstrip split " &
+    "splitlines startswith strip swapcase title translate upper zfill"),
+  ("PyBytes",
+    "__add__ __buffer__ __bytes__ __class__ __contains__ __delattr__ __dir__ " &
+    "__doc__ __eq__ __format__ __ge__ __getattribute__ __getitem__ __getnewargs__ " &
+    "__getstate__ __gt__ __hash__ __init__ __init_subclass__ __iter__ __le__ " &
+    "__len__ __lt__ __mod__ __mul__ __ne__ __new__ __reduce__ __reduce_ex__ " &
+    "__repr__ __rmod__ __rmul__ __setattr__ __sizeof__ __str__ __subclasshook__ " &
+    "capitalize center count decode endswith expandtabs find fromhex hex index " &
+    "isalnum isalpha isascii isdigit islower isspace istitle isupper join ljust " &
+    "lower lstrip maketrans partition removeprefix removesuffix replace rfind " &
+    "rindex rjust rpartition rsplit rstrip split splitlines startswith strip " &
+    "swapcase title translate upper zfill"),
+  ("PyInt",
+    "__abs__ __add__ __and__ __bool__ __ceil__ __class__ __delattr__ __dir__ " &
+    "__divmod__ __doc__ __eq__ __float__ __floor__ __floordiv__ __format__ __ge__ " &
+    "__getattribute__ __getnewargs__ __getstate__ __gt__ __hash__ __index__ " &
+    "__init__ __init_subclass__ __int__ __invert__ __le__ __lshift__ __lt__ __mod__ " &
+    "__mul__ __ne__ __neg__ __new__ __or__ __pos__ __pow__ __radd__ __rand__ " &
+    "__rdivmod__ __reduce__ __reduce_ex__ __repr__ __rfloordiv__ __rlshift__ " &
+    "__rmod__ __rmul__ __ror__ __round__ __rpow__ __rrshift__ __rshift__ __rsub__ " &
+    "__rtruediv__ __rxor__ __setattr__ __sizeof__ __str__ __sub__ __subclasshook__ " &
+    "__truediv__ __trunc__ __xor__ as_integer_ratio bit_count bit_length conjugate " &
+    "denominator from_bytes imag is_integer numerator real to_bytes"),
+  ("PyFloat",
+    "__abs__ __add__ __bool__ __ceil__ __class__ __delattr__ __dir__ __divmod__ " &
+    "__doc__ __eq__ __float__ __floor__ __floordiv__ __format__ __ge__ " &
+    "__getattribute__ __getformat__ __getnewargs__ __getstate__ __gt__ __hash__ " &
+    "__init__ __init_subclass__ __int__ __le__ __lt__ __mod__ __mul__ __ne__ " &
+    "__neg__ __new__ __pos__ __pow__ __radd__ __rdivmod__ __reduce__ __reduce_ex__ " &
+    "__repr__ __rfloordiv__ __rmod__ __rmul__ __round__ __rpow__ __rsub__ " &
+    "__rtruediv__ __setattr__ __sizeof__ __str__ __sub__ __subclasshook__ " &
+    "__truediv__ __trunc__ as_integer_ratio conjugate from_number fromhex hex imag " &
+    "is_integer real"),
+  ("PyBool",
+    "__abs__ __add__ __and__ __bool__ __ceil__ __class__ __delattr__ __dir__ " &
+    "__divmod__ __doc__ __eq__ __float__ __floor__ __floordiv__ __format__ __ge__ " &
+    "__getattribute__ __getnewargs__ __getstate__ __gt__ __hash__ __index__ " &
+    "__init__ __init_subclass__ __int__ __invert__ __le__ __lshift__ __lt__ __mod__ " &
+    "__mul__ __ne__ __neg__ __new__ __or__ __pos__ __pow__ __radd__ __rand__ " &
+    "__rdivmod__ __reduce__ __reduce_ex__ __repr__ __rfloordiv__ __rlshift__ " &
+    "__rmod__ __rmul__ __ror__ __round__ __rpow__ __rrshift__ __rshift__ __rsub__ " &
+    "__rtruediv__ __rxor__ __setattr__ __sizeof__ __str__ __sub__ __subclasshook__ " &
+    "__truediv__ __trunc__ __xor__ as_integer_ratio bit_count bit_length conjugate " &
+    "denominator from_bytes imag is_integer numerator real to_bytes"),
+  ("PyList",
+    "__add__ __class__ __class_getitem__ __contains__ __delattr__ __delitem__ " &
+    "__dir__ __doc__ __eq__ __format__ __ge__ __getattribute__ __getitem__ " &
+    "__getstate__ __gt__ __hash__ __iadd__ __imul__ __init__ __init_subclass__ " &
+    "__iter__ __le__ __len__ __lt__ __mul__ __ne__ __new__ __reduce__ __reduce_ex__ " &
+    "__repr__ __reversed__ __rmul__ __setattr__ __setitem__ __sizeof__ __str__ " &
+    "__subclasshook__ append clear copy count extend index insert pop remove " &
+    "reverse sort"),
+  ("PyDict",
+    "__class__ __class_getitem__ __contains__ __delattr__ __delitem__ __dir__ " &
+    "__doc__ __eq__ __format__ __ge__ __getattribute__ __getitem__ __getstate__ " &
+    "__gt__ __hash__ __init__ __init_subclass__ __ior__ __iter__ __le__ __len__ " &
+    "__lt__ __ne__ __new__ __or__ __reduce__ __reduce_ex__ __repr__ __reversed__ " &
+    "__ror__ __setattr__ __setitem__ __sizeof__ __str__ __subclasshook__ clear copy " &
+    "fromkeys get items keys pop popitem setdefault update values"),
+  ("PySet",
+    "__and__ __class__ __class_getitem__ __contains__ __delattr__ __dir__ __doc__ " &
+    "__eq__ __format__ __ge__ __getattribute__ __getstate__ __gt__ __hash__ " &
+    "__iand__ __init__ __init_subclass__ __ior__ __isub__ __iter__ __ixor__ __le__ " &
+    "__len__ __lt__ __ne__ __new__ __or__ __rand__ __reduce__ __reduce_ex__ " &
+    "__repr__ __ror__ __rsub__ __rxor__ __setattr__ __sizeof__ __str__ __sub__ " &
+    "__subclasshook__ __xor__ add clear copy difference difference_update discard " &
+    "intersection intersection_update isdisjoint issubset issuperset pop remove " &
+    "symmetric_difference symmetric_difference_update union update"),
+  ("PyTuple",
+    "__add__ __class__ __class_getitem__ __contains__ __delattr__ __dir__ __doc__ " &
+    "__eq__ __format__ __ge__ __getattribute__ __getitem__ __getnewargs__ " &
+    "__getstate__ __gt__ __hash__ __init__ __init_subclass__ __iter__ __le__ " &
+    "__len__ __lt__ __mul__ __ne__ __new__ __reduce__ __reduce_ex__ __repr__ " &
+    "__rmul__ __setattr__ __sizeof__ __str__ __subclasshook__ count index"),
+  ("PyByteArray",
+    "__add__ __alloc__ __buffer__ __class__ __contains__ __delattr__ __delitem__ " &
+    "__dir__ __doc__ __eq__ __format__ __ge__ __getattribute__ __getitem__ " &
+    "__getstate__ __gt__ __hash__ __iadd__ __imul__ __init__ __init_subclass__ " &
+    "__iter__ __le__ __len__ __lt__ __mod__ __mul__ __ne__ __new__ __reduce__ " &
+    "__reduce_ex__ __release_buffer__ __repr__ __rmod__ __rmul__ __setattr__ " &
+    "__setitem__ __sizeof__ __str__ __subclasshook__ append capitalize center clear " &
+    "copy count decode endswith expandtabs extend find fromhex hex index insert " &
+    "isalnum isalpha isascii isdigit islower isspace istitle isupper join ljust " &
+    "lower lstrip maketrans partition pop remove removeprefix removesuffix replace " &
+    "resize reverse rfind rindex rjust rpartition rsplit rstrip split splitlines " &
+    "startswith strip swapcase take_bytes title translate upper zfill"),
+  ("PySlice",
+    "__class__ __class_getitem__ __delattr__ __dir__ __doc__ __eq__ __format__ " &
+    "__ge__ __getattribute__ __getstate__ __gt__ __hash__ __init__ " &
+    "__init_subclass__ __le__ __lt__ __ne__ __new__ __reduce__ __reduce_ex__ " &
+    "__repr__ __setattr__ __sizeof__ __str__ __subclasshook__ indices start step " &
+    "stop")]
+  ## What Python's own classes have, by the type that stands for each: every
+  ## name `dir()` gives of the class, in any Python from 3.11 to 3.15. An
+  ## object of one has no other attribute (see `pyAttr`).
+
+const pyBuiltinGives = [
+  ("PyStr",
+    "capitalize>PyStr casefold>PyStr center>PyStr count>PyInt encode>PyBytes " &
+    "endswith>PyBool expandtabs>PyStr find>PyInt format>PyStr format_map>PyStr " &
+    "index>PyInt isalnum>PyBool isalpha>PyBool isascii>PyBool isdecimal>PyBool " &
+    "isdigit>PyBool isidentifier>PyBool islower>PyBool isnumeric>PyBool " &
+    "isprintable>PyBool isspace>PyBool istitle>PyBool isupper>PyBool join>PyStr " &
+    "ljust>PyStr lower>PyStr lstrip>PyStr partition>PyTuple removeprefix>PyStr " &
+    "removesuffix>PyStr replace>PyStr rfind>PyInt rindex>PyInt rjust>PyStr " &
+    "rpartition>PyTuple rsplit>PyList rstrip>PyStr split>PyList splitlines>PyList " &
+    "startswith>PyBool strip>PyStr swapcase>PyStr title>PyStr translate>PyStr " &
+    "upper>PyStr zfill>PyStr"),
+  ("PyBytes",
+    "capitalize>PyBytes center>PyBytes count>PyInt decode>PyStr endswith>PyBool " &
+    "expandtabs>PyBytes find>PyInt hex>PyStr index>PyInt isalnum>PyBool " &
+    "isalpha>PyBool isascii>PyBool isdigit>PyBool islower>PyBool isspace>PyBool " &
+    "istitle>PyBool isupper>PyBool join>PyBytes ljust>PyBytes lower>PyBytes " &
+    "lstrip>PyBytes partition>PyTuple removeprefix>PyBytes removesuffix>PyBytes " &
+    "replace>PyBytes rfind>PyInt rindex>PyInt rjust>PyBytes rpartition>PyTuple " &
+    "rsplit>PyList rstrip>PyBytes split>PyList splitlines>PyList startswith>PyBool " &
+    "strip>PyBytes swapcase>PyBytes title>PyBytes translate>PyBytes upper>PyBytes " &
+    "zfill>PyBytes"),
+  ("PyByteArray",
+    "capitalize>PyByteArray center>PyByteArray copy>PyByteArray count>PyInt " &
+    "decode>PyStr endswith>PyBool expandtabs>PyByteArray find>PyInt hex>PyStr " &
+    "index>PyInt isalnum>PyBool isalpha>PyBool isascii>PyBool isdigit>PyBool " &
+    "islower>PyBool isspace>PyBool istitle>PyBool isupper>PyBool join>PyByteArray " &
+    "ljust>PyByteArray lower>PyByteArray lstrip>PyByteArray partition>PyTuple " &
+    "removeprefix>PyByteArray removesuffix>PyByteArray replace>PyByteArray " &
+    "rfind>PyInt rindex>PyInt rjust>PyByteArray rpartition>PyTuple rsplit>PyList " &
+    "rstrip>PyByteArray split>PyList splitlines>PyList startswith>PyBool " &
+    "strip>PyByteArray swapcase>PyByteArray title>PyByteArray translate>PyByteArray " &
+    "upper>PyByteArray zfill>PyByteArray"),
+  ("PyInt",
+    "as_integer_ratio>PyTuple bit_count>PyInt bit_length>PyInt conjugate>PyInt " &
+    "is_integer>PyBool to_bytes>PyBytes"),
+  ("PyBool",
+    "as_integer_ratio>PyTuple bit_count>PyInt bit_length>PyInt conjugate>PyInt " &
+    "is_integer>PyBool to_bytes>PyBytes"),
+  ("PyFloat",
+    "as_integer_ratio>PyTuple conjugate>PyFloat hex>PyStr is_integer>PyBool"),
+  ("PyList",
+    "copy>PyList count>PyInt index>PyInt"),
+  ("PyDict",
+    "copy>PyDict"),
+  ("PySet",
+    "copy>PySet difference>PySet intersection>PySet isdisjoint>PyBool " &
+    "issubset>PyBool issuperset>PyBool symmetric_difference>PySet union>PySet"),
+  ("PyTuple",
+    "count>PyInt index>PyInt")]
+  ## What a method of one of Python's own classes gives, where it is of one
+  ## class whatever its arguments: `s.upper()` is a `str`, `s.find(x)` an
+  ## `int`. (Any other gives an object, taken for what is expected of it.)
+
+proc pyBuiltinHead(o: NimNode): string =
+  ## The type that stands for the class of `o`, of Python's own; its name.
+  for c in o.getTypeInst.repr:
+    if c == '[': break
+    result.add c
+  case result
+  of "PyListOf": result = "PyList"
+  of "PyDictOf": result = "PyDict"
+  of "PySetOf": result = "PySet"
+  of "PyTupleOf": result = "PyTuple"
+  of "Bytearray": result = "PyByteArray"
+  else: discard
+
+proc pyBuiltinGiven(head: string; field, call: NimNode): NimNode =
+  ## `call`, of the method `field` of the class `head`, as the class it
+  ## gives; or as it is.
+  result = call
+  if field.kind notin {nnkIdent, nnkSym, nnkAccQuoted}: return
+  let attr = pyDynName(field) & ">"
+  for (cls, names) in pyBuiltinGives:
+    if cls != head: continue
+    var word = ""
+    for c in names & " ":
+      if c != ' ':
+        word.add c
+        continue
+      if word.len > attr.len and word[0 ..< attr.len] == attr:
+        # (the type's name, read where the call is: as `pyNarrowed`'s)
+        let t = ident(word[attr.len .. ^1])
+        return newCall(bindSym"pyNarrowedTo", call, t)
+      word = ""
+
+proc pyBuiltinMissing(o, field: NimNode): string =
+  ## The type of `o`, one of Python's own classes that has no attribute
+  ## `field`; else "".
+  if field.kind notin {nnkIdent, nnkSym, nnkAccQuoted}: return ""
+  var name = o.getTypeInst.repr
+  var head = ""
+  for c in name:
+    if c == '[': break
+    head.add c
+  case head
+  of "PyListOf": head = "PyList"
+  of "PyDictOf": head = "PyDict"
+  of "PySetOf": head = "PySet"
+  of "PyTupleOf": head = "PyTuple"
+  of "Bytearray": head = "PyByteArray"
+  else: discard
+  let attr = pyDynName(field)
+  for (cls, names) in pyBuiltinAttrs:
+    if cls == head:
+      var word = ""
+      for c in names & " ":
+        if c == ' ':
+          if word == attr: return ""
+          word = ""
+        else: word.add c
+      return name
+  ""
+
 macro pyAttr*(o: typed; field: untyped; gives: static[int];
               args: varargs[untyped]): untyped =
   ## An attribute of a Python object: any, and of a number and a `char*`
@@ -1007,6 +1228,18 @@ macro pyAttr*(o: typed; field: untyped; gives: static[int];
   ## declares: there the call is made again, plainly, for Nim to say what
   ## is wrong with it.
   result = pyDynOp(gives, o, field, args)
+  let builtin = pyBuiltinMissing(o, field)
+  if builtin.len > 0:
+    # (`s.foobar` of a `str`: no such attribute, of any `str`)
+    let missing = nnkPragma.newTree(nnkExprColonExpr.newTree(ident"error",
+      newLit("undeclared field: '" & pyDynName(field) & "' for type " & builtin)))
+    missing.copyLineInfo(field)
+    missing[0].copyLineInfo(field)
+    result = nnkStmtListExpr.newTree(missing, result)
+    return
+  if gives == 2:
+    let known = pyBuiltinGiven(pyBuiltinHead(o), field, result)
+    if known != result: return known
   if o.kind == nnkHiddenCallConv and o[^1].getType.typeKind == ntyRef:
     var inst = o[^1]   # (as it was written, not as the converter takes it)
     while inst.kind in {nnkHiddenSubConv, nnkHiddenStdConv}: inst = inst[^1]
@@ -1064,7 +1297,7 @@ macro pyAttr*(o: typed; field: untyped; gives: static[int];
 template `.`*(o: PyObject; field: untyped): PyDyn = pyAttr(o, field, 1)
 template `.=`*(o: PyObject; field: untyped; value: typed) =
   pyAttr(o, field, 0, value)
-template `.()`*(o: PyObject; field: untyped; args: varargs[untyped]): PyDyn =
+template `.()`*(o: PyObject; field: untyped; args: varargs[untyped]): untyped =
   pyAttr(o, field, 2, args)
 template `()`*(o: PyObject; args: varargs[untyped]): PyDyn = pyOp(3, o, _, args)
   ## a call of a Python object
@@ -1073,14 +1306,36 @@ macro `()`*(o: string | SomeNumber | bool | tuple | PyStr;
   ## What is no object to call, a `string` or a number (each converts to
   ## one) or a `str`: nothing, so that Nim calls the proc of that name, as
   ## it does where a variable hides one: `e.expr(n)` with a local `expr`.
-template `.()`*(s: string; field: untyped; args: varargs[untyped]): PyDyn =
+macro pyStrOp*(o: untyped; field: untyped; args: varargs[untyped]): untyped =
+  ## `s.field(args)` of a `str`: its method, one that a `str` has (see
+  ## `pyBuiltinAttrs`).
+  result = pyDynOp(2, o, field, args)
+  if field.kind in {nnkIdent, nnkSym, nnkAccQuoted}:
+    let attr = pyDynName(field)
+    var found = false
+    for (cls, names) in pyBuiltinAttrs:
+      if cls != "PyStr": continue
+      var word = ""
+      for c in names & " ":
+        if c == ' ':
+          if word == attr: found = true
+          word = ""
+        else: word.add c
+    if not found:
+      let missing = nnkPragma.newTree(nnkExprColonExpr.newTree(ident"error",
+        newLit("undeclared field: '" & attr & "' for type PyStr")))
+      missing.copyLineInfo(field)
+      missing[0].copyLineInfo(field)
+      result = nnkStmtListExpr.newTree(missing, result)
+    else: result = pyBuiltinGiven("PyStr", field, result)
+template `.()`*(s: string; field: untyped; args: varargs[untyped]): untyped =
   ## a `str`'s methods: `s.upper()`
-  pyOp(2, s, field, args)
-template `.()`*(s: PyStr; field: untyped; args: varargs[untyped]): PyDyn =
-  pyOp(2, s, field, args)
-template `.()`*(s: char; field: untyped; args: varargs[untyped]): PyDyn =
+  pyStrOp(s, field, args)
+template `.()`*(s: PyStr; field: untyped; args: varargs[untyped]): untyped =
+  pyStrOp(s, field, args)
+template `.()`*(s: char; field: untyped; args: varargs[untyped]): untyped =
   ## (and those of one of its characters, a `str` to Python: `s[0].upper()`)
-  pyOp(2, s, field, args)
+  pyStrOp(s, field, args)
 proc `not`*[T: enum](x: T): cint = discard   ## `flags and not FLAG`: C's `~`
 proc pyView*[T](x: auto): ptr UncheckedArray[T] = discard
 proc len*[T](v: ptr UncheckedArray[T]): int = discard

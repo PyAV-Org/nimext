@@ -309,12 +309,6 @@ except ValueError:
     pass
 else:
     raise AssertionError
-try:
-    f.noSuchMethod([1])
-except AttributeError as e:
-    assert "frobnicate" in str(e), e
-else:
-    raise AssertionError
 
 
 assert bytes(f.viewOf(b"abc")) == b"abc"

@@ -975,8 +975,6 @@ proc delInTry(c: bool): PyObject {.def.} =
 # a list's own methods, and a subclass's
 proc indexOf(xs: PyList; x: PyObject): PyObject {.def.} = xs.index(x)
 
-proc noSuchMethod(xs: PyList): PyObject {.def.} = xs.frobnicate()
-
 # Cython's cpython.memoryview
 from cpython/memoryview import PyMemoryView_FromObject, PyMemoryView_Check
 
