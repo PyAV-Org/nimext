@@ -3848,8 +3848,10 @@ proc magicCall(e: var Emitter; n: PNode; m: TMagic): string =
              of mEqStr: "Py_EQ"
              of mLeStr: "Py_LE"
              else: "Py_LT"
+    # (of two strs, as they are but for a subclass's: theirs at once, no
+    # method looked up; see runtime.h)
     let t = e.cVar("int")
-    e.ln t & " = PyObject_RichCompareBool(" & e.obj(n[1]) & ", " & e.obj(n[2]) &
+    e.ln t & " = __ntc_cmp_bool(" & e.obj(n[1]) & ", " & e.obj(n[2]) &
       ", " & op & ");"
     e.chk(t & " < 0", n)
     t
@@ -5138,7 +5140,11 @@ proc preludeCall(e: var Emitter; n: PNode; s: PSym): string =
         case typeToString(n.typ.skipTypes({tyAlias, tyGenericInst}))
         of "PyBool":
           if k in ints + {tyFloat .. tyFloat64, tyBool, tyChar}:
-            return e.objTmp("PyBool_FromLong((" & e.expr(x) & ") != 0)", n)
+            # (`True` or `False` themselves, no reference taken: what reads
+            # it as a C `bool` again reads the C value, see `unbox`)
+            let t = e.cVar("int")
+            e.ln t & " = (" & e.expr(x) & ") != 0;"
+            return boolObj(t)
         of "PyInt":
           if k in ints: return e.objTmp(e.box(x.typ, e.expr(x), n), n)
           if k == tyBool:   # (`int(True)` is 1, an int)
@@ -9679,6 +9685,34 @@ proc cantRaise(e: var Emitter; body: PNode): bool =
         not (n.kind in {nkSym, nkDotExpr, nkHiddenDeref, nkDerefExpr} and not isPy(n.typ) and
              n.typ.skipTypes(abstractInst + {tyAlias, tyVar}).kind == tyObject)):
       return false   # (a string, a seq, a tuple: memory of its own)
+    if n.kind in nkCallKinds and n.len == 3 and n[0].kind == nkSym and
+        n[0].sym.name.s in ["=@=", "!@="] and n[0].sym.kind in {skProc, skFunc} and
+        (n[1].kind == nkNilLit or not isPy(n[1].typ)) and
+        (n[2].kind == nkNilLit or not isPy(n[2].typ)) and
+        (n[1].kind != nkNilLit or n[2].kind != nkNilLit):
+      # (`p is nil` of a C pointer, `a is b` of C values: C's `==`)
+      for i in 1 .. 2:
+        if n[i].kind == nkNilLit: continue
+        if not cValue(n[i].typ) or not e.pure(n[i]): return false
+      return true
+    if n.kind == nkHiddenCallConv and n.len == 2 and n[0].kind == nkSym and
+        fromPrelude(n[0].sym) and n[0].sym.name.s == "toBool":
+      # (`PyBool(x)` of a C number, read as a `bool` again: C's `x != 0`,
+      # no object made; see `pyMadeBy`'s and `unbox`)
+      var v = n[1]
+      while v.kind in {nkHiddenStdConv, nkHiddenSubConv, nkStmtListExpr} and v.len > 0 and
+          (v.kind != nkStmtListExpr or v.len == 2 and v[0].kind == nkEmpty): v = v[^1]
+      if preludeName(v) == "pyMadeBy" and v.len == 3 and preludeName(v[2]) == "pyCall" and
+          v[2].len == 3 and
+          typeToString(v.typ.skipTypes({tyAlias, tyGenericInst})) == "PyBool":
+        let items = bracketItems(v[2][2])
+        if items.len == 1 and preludeName(items[0]) == "pyArg":
+          let x = unwrapArg(items[0][1])
+          return x.typ != nil and not isPy(x.typ) and
+            x.typ.skipTypes(abstractRange + {tyGenericInst, tyAlias}).kind in
+              {tyInt .. tyInt64, tyUInt .. tyUInt64, tyFloat .. tyFloat64, tyBool, tyChar} and
+            e.pure(x)
+      return false
     case n.kind
     of nkEmpty, nkCommentStmt, nkCharLit .. nkUInt64Lit, nkFloatLit .. nkFloat64Lit, nkNilLit,
        nkType: true

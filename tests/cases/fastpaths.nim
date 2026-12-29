@@ -368,3 +368,25 @@ proc cIntsIn(x: int): bool {.def.} = x in {1, 2} and (x + 1) notin {3, 9}
 # str's own, as of a `str`
 proc normalized(p: PyStr): PyObject {.def.} = p.strip().lower().removesuffix("le")
 proc fields(p: PyStr): PyObject {.def.} = p.strip().split(",")
+
+# A property of C values alone raises nothing, and its caller asks for no
+# error: `PyBool(x)` read as a `bool` is C's `x != 0`, and a str against a
+# literal is compared as strs are.
+type Flagged* = ref object of RootObj
+  raw: ptr cint
+  bits: cint
+
+proc `=init`(self: Flagged; bits: cint = 0) =
+  self.bits = bits
+
+proc isSet(self: Flagged): bool {.def, property.} =
+  if self.raw is nil: PyBool(self.bits and 4)
+  else: false
+
+proc flagKind*(self: Flagged; name: PyStr): cint {.def.} =
+  if self.bits != 0 and self.isSet:
+    if name == "video": return 1
+    elif name != "audio": return 2
+  0
+
+proc flagBools*(x: cint): PyList {.def.} = [PyBool(x), PyBool(x + 1)]

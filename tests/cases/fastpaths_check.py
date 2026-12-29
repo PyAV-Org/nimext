@@ -362,4 +362,10 @@ assert m.intsIn(300) and m.intsIn(1.0) and m.intsIn(True) and not m.intsIn("1")
 assert not m.intsNotIn(-4) and m.intsNotIn(4)
 assert m.cIntsIn(1) and not m.cIntsIn(2) and not m.cIntsIn(5)
 assert m.normalized("  GRAY16LE ") == "gray16" and m.fields(" a,b ") == ["a", "b"]
+f = m.Flagged(4)
+assert f.isSet is True and m.Flagged(3).isSet is False
+assert (f.flagKind("video"), f.flagKind("audio"), f.flagKind("x")) == (1, 0, 2)
+assert m.Flagged(0).flagKind("video") == 0 and m.Flagged(3).flagKind("video") == 0
+assert m.flagBools(0) == [False, True] and m.flagBools(-1) == [True, False]
+assert m.flagBools(0)[0] is False
 print("fastpaths ok")
