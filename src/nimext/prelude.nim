@@ -1113,9 +1113,9 @@ const pyBuiltinGives = [
     "index>PyInt isalnum>PyBool isalpha>PyBool isascii>PyBool isdecimal>PyBool " &
     "isdigit>PyBool isidentifier>PyBool islower>PyBool isnumeric>PyBool " &
     "isprintable>PyBool isspace>PyBool istitle>PyBool isupper>PyBool join>PyStr " &
-    "ljust>PyStr lower>PyStr lstrip>PyStr partition>PyTuple removeprefix>PyStr " &
+    "ljust>PyStr lower>PyStr lstrip>PyStr partition>PyTupleOf[PyStr] removeprefix>PyStr " &
     "removesuffix>PyStr replace>PyStr rfind>PyInt rindex>PyInt rjust>PyStr " &
-    "rpartition>PyTuple rsplit>PyList rstrip>PyStr split>PyList splitlines>PyList " &
+    "rpartition>PyTupleOf[PyStr] rsplit>PyList rstrip>PyStr split>PyList splitlines>PyList " &
     "startswith>PyBool strip>PyStr swapcase>PyStr title>PyStr translate>PyStr " &
     "upper>PyStr zfill>PyStr"),
   ("PyBytes",
@@ -1188,7 +1188,7 @@ proc pyBuiltinGiven(head: string; field, call: NimNode): NimNode =
         continue
       if word.len > attr.len and word[0 ..< attr.len] == attr:
         # (the type's name, read where the call is: as `pyNarrowed`'s)
-        let t = ident(word[attr.len .. ^1])
+        let t = parseExpr(word[attr.len .. ^1])
         return newCall(bindSym"pyNarrowedTo", call, t)
       word = ""
 
@@ -2049,6 +2049,24 @@ template pyItemsOf*(xs: untyped): untyped = items(xs)
   ## the iterator as it is named here, Python's or Nim's by the type.
 template pyPairsOf*(xs: untyped): untyped = pairs(xs)
 proc pyUnpack*[S](x: PyObject): S = discard
+macro pyUnpackStrs*(S: typedesc; x: typed): untyped =
+  ## `pyUnpack[S] x` of a tuple of strs, `s.partition(sep)`: where `S` is a
+  ## tuple of objects, each name is a `str`; any other `S` is as it is.
+  var shape = S.getTypeInst
+  if shape.kind == nnkBracketExpr and shape.len == 2: shape = shape[1]
+  var impl = S.getTypeImpl
+  if impl.kind == nnkBracketExpr and impl.len == 2: impl = impl[1]
+  if impl.kind == nnkSym: impl = impl.getTypeImpl
+  if impl.kind in {nnkTupleConstr, nnkPar} and impl.len > 0:
+    var strs = nnkTupleConstr.newTree()
+    for it in impl:
+      if it.repr in ["PyObject", "PyDyn"]: strs.add ident"PyStr"
+    if strs.len == impl.len: shape = strs
+  # (as an object, which the proc above takes: not this template again)
+  result = newCall(nnkBracketExpr.newTree(ident"pyUnpack", shape),
+    newCall(bindSym"pyNarrowedTo", x, ident"PyObject"))
+  result.copyLineInfo(x)
+template pyUnpack*[S](x: PyTupleOf[PyStr]): untyped = pyUnpackStrs(S, x)
 template pyUnpack*[S](x: tuple): untyped = x   ## (a tuple is Nim's to unpack)
 iterator pairs*[T](a: PyListOf[T]): (int, T) = discard
   ## an index and an item (Python's `enumerate`, which Nim has not)

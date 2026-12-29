@@ -436,6 +436,19 @@ static PyObject *__ntc_str_split(PyObject *s, PyObject *sep, PyObject *name) {
   return __ntc_callm(name, s, sep, NULL);
 }
 
+/* Whether a str is true, `if s:`: an exact str's by its length (in the full
+   API, read at once), None's false; any other object's as Python has it. */
+static inline int __ntc_str_truth(PyObject *s) {
+  if (PyUnicode_CheckExact(s)) {
+#if defined(Py_LIMITED_API) || defined(Py_TARGET_ABI3T)
+    return PyUnicode_GetLength(s) != 0;
+#else
+    return PyUnicode_GET_LENGTH(s) != 0;
+#endif
+  }
+  return s == Py_None ? 0 : PyObject_IsTrue(s);
+}
+
 /* s.partition(sep) (dir 1), s.rpartition(sep) (-1): a tuple of three */
 static PyObject *__ntc_str_partition(PyObject *s, PyObject *sep, int dir, PyObject *name) {
   if (s != Py_None) return dir > 0 ? PyUnicode_Partition(s, sep) : PyUnicode_RPartition(s, sep);

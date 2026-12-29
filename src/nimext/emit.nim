@@ -1563,6 +1563,16 @@ proc objTmp(e: var Emitter; code: string; n: PNode): string =
   e.fn.scopes[^1].add result
   for t in e.fn.touched.mitems: t.add result
 
+proc objSlot(e: var Emitter): string =
+  ## A temporary of the statement that holds no object yet (NULL), released
+  ## as the statement ends if one is put in it.
+  if e.fn.freeObj.len > 0: result = e.fn.freeObj.pop()
+  else:
+    result = e.objVar
+    e.fn.stmtTemps.incl result
+  e.fn.scopes[^1].add result
+  for t in e.fn.touched.mitems: t.add result
+
 proc setNew(e: var Emitter; made, into: string; i: int; v: string) =
   ## `v`, an object, stored as item `i` of the tuple or list `into` that
   ## `made` ("PyTuple" or "PyList") has just made, of more items than `i`:
@@ -2218,7 +2228,9 @@ proc truthOf(e: var Emitter; n: PNode): string =
   if not isPy(n.typ): return "((" & e.expr(n) & ") != 0)"   # (not `? 1 : 0`, of a constant clang finds a branch unreached)
   let o = e.obj(n)
   result = e.cVar("int")
-  e.ln result & " = PyObject_IsTrue(" & o & ");"
+  # (of a str: its length's, see runtime.h)
+  e.ln result & (if builtinOf(n.typ) == "str": " = __ntc_str_truth(" else: " = PyObject_IsTrue(") &
+    o & ");"
   e.chk(result & " < 0", n)
 
 proc deletedLocals(n: PNode; into: var HashSet[int]) =
@@ -4699,6 +4711,21 @@ proc format(e: var Emitter; n: PNode): string =
         fmtArgs.add e.pyValue(parts[k])
       else:
         let v = e.pyValue(parts[k])
+        if direct and spec.len == 0 and conv == "0" and v.allCharsInSet(IdentChars):
+          # (`{x}` of a variable that holds an exact str: the str itself,
+          # which is what `format` gives of one; any other object's is asked
+          # for)
+          let exact = e.cVar("int")
+          e.ln exact & " = PyUnicode_CheckExact(" & v & ");"
+          let piece = e.objSlot
+          e.ln "if (!" & exact & ") { " & piece & " = __ntc_format(" & v &
+            ", 0, NULL); if (__ntc_unlikely(!" & piece & ")) " & e.failGoto(n) & " }"
+          fmtText.add "%U"
+          fmtArgs.add "(" & exact & " ? " & v & " : " & piece & ")"
+          e.fmtText = outer
+          inc k
+          i = close + 1
+          continue
         let piece = e.objTmp("__ntc_format(" & v & ", " & conv & ", " &
           (if spec.len > 0: e.konst('s', spec) else: "NULL") & ")", n)
         if direct:
@@ -5607,6 +5634,14 @@ proc convert(e: var Emitter; src: PNode; to: PType; n: PNode): string =
     let toKind = to.skipTypes(abstractRange + {tyGenericInst, tyAlias}).kind
     let b = if toKind in {tyInt .. tyUInt64, tyFloat .. tyFloat128}: e.bytesAt(src) else: ""
     if b.len > 0: e.castTo(to, b, n)   # (`int(b[i])`: the byte, C's)
+    elif toKind == tyBool and (var v = src;
+        while v.kind in {nkHiddenSubConv, nkHiddenStdConv, nkObjUpConv} and v.len > 0: v = v[^1]
+        builtinOf(v.typ) == "str"):
+      # (`if s:` of a str: whether it has a character, see runtime.h)
+      let t = e.cVar("int")
+      e.ln t & " = __ntc_str_truth(" & e.expr(src) & ");"
+      e.chk(t & " < 0", n)
+      t
     else: e.unboxed(to, e.expr(src), n)
   elif isNStr(src.typ):
     # (prelude.nim's of a Nim string: `if s:`, whether it has a byte; `char *`,

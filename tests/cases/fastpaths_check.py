@@ -177,6 +177,25 @@ class Parted(str):
     def partition(self, sep):
         return "own"
 assert m.partAny(Parted("a:b"), ":") == ("own", ("a", ":", "b"))
+class Fmt:
+    def __format__(self, spec):
+        return "fmt" + spec
+    def __str__(self):
+        return "str"
+class Loud(str):
+    def __format__(self, spec):
+        return "loud"
+    def __bool__(self):
+        return False
+assert m.partHint("a:b", "h") == "a+b h a:b" and m.partHint("ab", "h") == "ab alone h"
+assert m.partHint("a:b", Fmt()) == "a+b fmt a:b" and m.partHint("a:", None) == "a alone None"
+assert m.partHint("a:b", Loud("x")) == "a+b loud a:b" and m.partHint("a:b", 7) == "a+b 7 a:b"
+assert m.strTruths("x", "") == (1, 0) and m.strTruths("", "y") == (0, 1)
+assert m.strTruths(None, "y") == (0, 1)
+try:   # (a str's subclass, where one is taken: its own `__bool__`)
+    assert m.strTruths("x", Loud("y")) == (1, 0)
+except TypeError:
+    pass
 assert m.startsHe("hello") and not m.startsHe("x")
 for f, args in [(m.splitOf, (None, ",")), (m.startsHe, (None,))]:
     try:

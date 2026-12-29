@@ -161,6 +161,17 @@ proc splitOf(s: OrNone[PyStr]; sep: OrNone[PyStr]): PyList {.def.} = s.split(sep
 proc partOf(s: OrNone[PyStr]; sep: PyStr): PyTuple {.def.} = s.partition(sep)
 proc rpartOf(s: PyStr; sep: PyStr): PyTuple {.def.} = s.rpartition(sep)
 proc partAny(o, sep: PyObject): PyObject {.def.} = (o.partition(sep), o.rpartition(sep))
+# its parts are strs: one's truth is its length's, and a str in an f-string
+# is itself (any other object is asked for its format)
+proc partHint(key: PyStr; hint: PyObject): PyStr {.def.} =
+  let (base, `_`, rest) = key.partition(":")
+  if rest:
+    &"{base}+{rest} {hint} {key}"
+  else:
+    &"{base} alone {hint}"
+proc strTruths(a: OrNone[PyStr]; o: PyObject): PyTuple {.def.} =
+  let s: PyStr = o
+  ((if a: 1 else: 0), (if s: 1 else: 0))
 proc startsHe(s: OrNone[PyStr]): bool {.def.} = s.startswith("he")
 
 # two objects compared: Python's operator (of no identity shortcut); two
