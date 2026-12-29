@@ -360,6 +360,20 @@ proc picked*(t: PyObject, which: PyStr): PyList {.def.} =
   let picked = (if t of PyList: t else: [t])
   picked
 
+# an `if` that is a value, over several lines: each branch reads its name
+# as the class it tests for, and so the `if` is of that class
+proc boxLabel*(o: PyObject): PyObject {.def.} =
+  let b = (
+    if o of PyStr: Box(o)
+    elif o of Box: o
+    else: raise TypeError("a str or a Box")
+  )
+  let again =
+    if o of PyStr: Box(o)
+    elif o of Box: o
+    else: raise TypeError("a str or a Box")
+  (b.label, again.label)
+
 type Keeper {.final.} = ref object of RootObj
   items: PyList
 

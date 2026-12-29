@@ -120,6 +120,12 @@ assert idioms.zeros(3) == [0, 0, 0]
 assert idioms.negatedFirst((1, 2, 3)) == (-1, 2, 3)
 assert idioms.nones(2) == [None, None] and idioms.nones(1) == [None]
 assert idioms.picked([1, 2], "x") == [1, 2] and idioms.picked(3, "x") == [3]
+assert idioms.boxLabel("x") == ("x", "x") and idioms.boxLabel(idioms.Box("y")) == ("y", "y")
+try:
+    idioms.boxLabel(3)
+    raise AssertionError("boxLabel(3)")
+except TypeError:
+    pass
 assert idioms.Keeper().kept() == [1]
 assert idioms.shadeAt(1) == "light" and idioms.shadeIndex("dark") == 0
 assert idioms.lowBit(3) and not idioms.lowBit(2)

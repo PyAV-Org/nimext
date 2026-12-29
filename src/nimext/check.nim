@@ -2076,7 +2076,7 @@ proc valueEdits(m: Module; classes, finals: HashSet[string]): seq[Edit] =
               edits.add (lineOf(last), stop + 1, 1, ", ")
           walk(n[0], inType)
         for i in 1 ..< n.len: walk(n[i], inType)
-    of nkIfStmt:
+    of nkIfStmt, nkIfExpr:
       # `if isinstance(x, C):` and `if x of C:`: in the branch, `x` is a
       # `C` (see `pyNarrowed` in prelude.nim).
       for at, branch in n.sons:
@@ -2133,14 +2133,17 @@ proc valueEdits(m: Module; classes, finals: HashSet[string]): seq[Edit] =
               if assigns(c, name): return true
           const values = {nkIdent, nkCall, nkDotExpr, nkBracketExpr, nkCast,
             nkPrefix, nkPar, nkObjConstr, nkCharLit .. nkTripleStrLit}
-          if branch.kind == nkElifBranch and x != nil and x.kind == nkIdent and
+          if (branch.kind == nkElifBranch or
+              branch.kind == nkElifExpr and at + 1 < n.len) and
+              x != nil and x.kind == nkIdent and
               cls.kind == nkIdent and x.ident.s != "result" and
               cls.ident.s[0] in {'A' .. 'Z'} and pos[0] == lineOf(branch[0]) and
               first.kind in values and pos[0] in 1 .. m.lines.len and
               (at + 1 >= n.len or lineOf(n[at + 1]) > pos[0]) and
               '#' notin m.lines[pos[0] - 1] and
               pos[1] - 1 < m.lines[pos[0] - 1].len:
-            # `elif x of C: x`, with the next branch on a line of its own
+            # `elif x of C: x`, with the next branch on a line of its own (of
+            # an `if` that is a value too, whose every branch has a next)
             edits.add (pos[0], pos[1] - 1, 0, "pyNarrowIn(" & x.ident.s &
               ", " & m.renamed.getOrDefault(cls.ident.s, cls.ident.s) & ", ")
             edits.add (pos[0], m.lines[pos[0] - 1].strip(leading = false).len,
