@@ -39,14 +39,30 @@ proc moduleImports*(): Imports =
   ## import statements that names a `.nim` module, and that module's file.
   sites
 
+var packages: Table[string, bool]
+
+proc nimblePackage(dir: string): bool =
+  ## Whether a search path is a nimble package's folder (it has the
+  ## package's `.nimble` file): plain Nim, which is left to Nim as its
+  ## library is, and compiled from its Nim.
+  if dir notin packages:
+    var found = false
+    for f in walkFiles(dir / "*.nimble"): found = true
+    packages[dir] = found
+  packages[dir]
+
 proc findModule(s: Scan; dir: string; path: seq[string]): string =
   ## The `.nim` file of a module the project has, or "".
   if path.len == 0 or path[0] in ["std", "nimext", "py", "compiler"] or
       path == @["cython"]:
     return ""
   let rel = path.join($DirSep) & ".nim"
-  for d in @[dir] & s.paths:
-    if fileExists(d / rel): return normalizedPath(absolutePath(d / rel))
+  if fileExists(dir / rel): return normalizedPath(absolutePath(dir / rel))
+  for d in s.paths:
+    if fileExists(d / rel):
+      # (a package's: Nim's own to read, by the same search path)
+      if nimblePackage(d): return ""
+      return normalizedPath(absolutePath(d / rel))
 
 var targetOS* = ""
   ## The system the C is for, as Nim's `--os` names it (`windows`,

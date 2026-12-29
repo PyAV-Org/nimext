@@ -30,6 +30,8 @@ Options:
                      A file found in a directory `pkg` keeps its place:
                      `pkg/sub/name.nim` is written to `DIR/pkg/sub/name.c`
   -p, --path:DIR     search path for imported .nim modules (like `nim --path`)
+                     A DIR that holds a `.nimble` file is a package of
+                     plain Nim: its modules are read as Nim reads them
   -d, --define:SYM   define a symbol for `when defined(SYM)` (like `nim -d`);
                      `-d:SYM=VALUE` sets a `{.strdefine.}`/`{.intdefine.}`
   --os:OS, --cpu:CPU the system and the processor the C is for (default:

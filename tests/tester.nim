@@ -111,7 +111,7 @@ block nimextStep:
     "features", "fastpaths", "enumsets", "asciicase", "algorithms", "compiletime", "seqs",
     "cursors", "objtuples", "varparams", "calldefaults", "exprs", "decls",
     "leeway", "nimstrings", "openarrays", "speeds", "generics", "systems", "monotime", "strseqs", "arrays_out", "seqalgos", "strutilsmod", "nimlits", "objseqs", "cpus", "anystr", "classfields", "defaults", "codegendecl",
-    "ospaths", "ossys", "nimtables", "nimtimes", "nimstrutils", "nimsequtils", "nimalgorithm", "nimcolors", "nimmath", "nimbitops", "nimstrformat", "nimhashes", "nimsets", "nimosproc", "nimcompiler", "nimparseopt", "quits", "forwards", "nimpairs", "nimdicts", "constseqs", "variants", "nimterminal", "nimrandom"]
+    "ospaths", "ossys", "nimtables", "nimtimes", "nimstrutils", "nimsequtils", "nimalgorithm", "nimcolors", "nimmath", "nimbitops", "nimstrformat", "nimhashes", "nimsets", "nimosproc", "nimcompiler", "nimparseopt", "quits", "forwards", "nimpairs", "nimdicts", "constseqs", "variants", "nimterminal", "nimrandom", "nimpackage"]
   const nimextGroups = [@["mods_base", "mods_use"], @["ring_a", "ring_b"],
     @["shapes", "tiles", "shapes_use"], @["cnums", "cnums_use"],
     @["ways", "ways_use"], @["kin_sub", "kin_base", "kin_more"],
@@ -155,12 +155,15 @@ block nimextStep:
       quoteShell(nbuild / "examples") & " " & quoteShell(examples / ex & ".nim")
   # (Nim's compiler's sources, which `nimcompiler` imports)
   let compilerPath = " -p:" & quoteShell(if compiler.len > 0: compiler else: nimRoot)
+  # (a nimble package, which `nimpackage` imports)
+  let packagePath = " -p:" & quoteShell(root / "tests/packages/tomlish")
   for group in groups:
     var srcs = ""
     for name in group:
       srcs.add " " & quoteShell(root / "tests/cases" / name & ".nim")
     nimextCmds.add env & quoteShell(nimextExe) &
-      (if group == @["nimcompiler"]: compilerPath else: "") &
+      (if group == @["nimcompiler"]: compilerPath
+       elif group == @["nimpackage"]: packagePath else: "") &
       " -d:nimextTest --outdir:" & quoteShell(nbuild / "out") & srcs
   let nimextRuns = runAll(nimextCmds)
   for i, ex in exampleNames:
