@@ -1281,6 +1281,25 @@ static int __ntc_setitem_n(PyObject *o, Py_ssize_t i, PyObject *v) {
   return r;
 }
 
+/* o[i], i a literal index that is not negative and k its int: a tuple's
+   and a list's own item; any other object's as Python has it. */
+static inline PyObject *__ntc_getitem_k(PyObject *o, Py_ssize_t i, PyObject *k) {
+  if (PyTuple_CheckExact(o) || PyList_CheckExact(o)) return PySequence_GetItem(o, i);
+  return PyObject_GetItem(o, k);
+}
+
+/* d[k] = v of a dict: its own store; any other object's (a subclass's,
+   None's) as Python has it. */
+static inline int __ntc_dict_setitem(PyObject *d, PyObject *k, PyObject *v) {
+  return PyDict_CheckExact(d) ? PyDict_SetItem(d, k, v) : PyObject_SetItem(d, k, v);
+}
+
+/* l[i] = v of a list, i a C integer (a negative one counted from the end):
+   no int is made of it. */
+static inline int __ntc_list_setitem(PyObject *l, Py_ssize_t i, PyObject *v) {
+  return PyList_CheckExact(l) ? PySequence_SetItem(l, i, v) : __ntc_setitem_n(l, i, v);
+}
+
 static PyObject *__ntc_slice(PyObject *o, PyObject *lo, PyObject *hi, PyObject *step) {
   PyObject *s = PySlice_New(lo, hi, step), *r;
   if (!s) return NULL;

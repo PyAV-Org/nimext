@@ -404,3 +404,27 @@ proc flagKind*(self: Flagged; name: PyStr): cint {.def.} =
   0
 
 proc flagBools*(x: cint): PyList {.def.} = [PyBool(x), PyBool(x + 1)]
+
+# a builtin class called of one object is C's own conversion; of a C enum,
+# its number's
+type Shade = enum shNone, shLight, shDark
+proc madeBool(o: PyObject): PyBool {.def.} = PyBool(o)
+proc madeInt(o: PyObject): PyInt {.def.} = PyInt(o)
+proc madeFloat(o: PyObject): PyFloat {.def.} = PyFloat(o)
+proc madeStr(o: PyObject): PyStr {.def.} = PyStr(o)
+proc madeOfEnum(n: cint): PyTuple {.def.} =
+  let s = if n == 0: shNone elif n == 1: shLight else: shDark
+  (PyInt(s), PyBool(s))
+# `d[k] = v` of a dict and `xs[i] = v` of a list, `i` a C integer: their own
+proc storeDict(d: PyDict; k, v: PyObject) {.def.} = d[k] = v
+proc storeList(xs: PyList; i: cint; v: PyObject) {.def.} = xs[i] = v
+proc storeBoth(k: PyObject): PyTuple {.def.} =
+  var d = PyDict()
+  var xs = PyList()
+  xs.append(k)
+  d[k] = xs
+  xs[0] = d
+  xs[^1] = k
+  (d, xs)
+# `o[1]` of an object, a literal index: a tuple's or a list's own item
+proc secondOf(o: PyObject): PyObject {.def.} = o[1]

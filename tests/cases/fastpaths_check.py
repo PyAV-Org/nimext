@@ -196,6 +196,57 @@ try:   # (a str's subclass, where one is taken: its own `__bool__`)
     assert m.strTruths("x", Loud("y")) == (1, 0)
 except TypeError:
     pass
+class Odd:
+    def __bool__(self): return False
+    def __int__(self): return 7
+    def __float__(self): return 2.5
+    def __str__(self): return "odd"
+assert m.madeBool(Odd()) is False and m.madeBool([0]) is True and m.madeBool("") is False
+assert m.madeInt(Odd()) == 7 and m.madeInt("12") == 12 and m.madeInt(3.9) == 3
+assert type(m.madeInt(True)) is int and m.madeInt(b" 5 ") == 5
+assert m.madeFloat(Odd()) == 2.5 and m.madeFloat("1.5") == 1.5 and m.madeFloat(2) == 2.0
+assert m.madeStr(Odd()) == "odd" and m.madeStr(None) == "None" and m.madeStr(5) == "5"
+for call, bad, exc in ((m.madeInt, "x", ValueError), (m.madeInt, None, TypeError),
+                       (m.madeFloat, "x", ValueError), (m.madeFloat, [], TypeError)):
+    try:
+        call(bad)
+    except exc:
+        pass
+    else:
+        raise AssertionError((call, bad))
+assert m.madeOfEnum(0) == (0, False) and m.madeOfEnum(2) == (2, True)
+d = {}
+m.storeDict(d, "a", 1); m.storeDict(d, "a", 2); m.storeDict(d, (1, 2), None)
+assert d == {"a": 2, (1, 2): None}
+try:
+    m.storeDict(d, [], 1)
+except TypeError:
+    pass
+else:
+    raise AssertionError("an unhashable key")
+xs = [1, 2, 3]
+m.storeList(xs, 0, "a"); m.storeList(xs, -1, "c")
+assert xs == ["a", 2, "c"]
+for at in (3, -4):
+    try:
+        m.storeList(xs, at, 0)
+    except IndexError:
+        pass
+    else:
+        raise AssertionError(at)
+class Keyed:
+    def __getitem__(self, k): return ("got", k)
+assert m.secondOf((1, 2)) == 2 and m.secondOf([1, 2, 3]) == 2 and m.secondOf("abc") == "b"
+assert m.secondOf({1: "one"}) == "one" and m.secondOf(Keyed()) == ("got", 1)
+for bad, exc in (((1,), IndexError), ([], IndexError), ({}, KeyError), (5, TypeError)):
+    try:
+        m.secondOf(bad)
+    except exc:
+        pass
+    else:
+        raise AssertionError(bad)
+d, xs = m.storeBoth("k")
+assert xs == ["k"] and d == {"k": xs}
 assert m.startsHe("hello") and not m.startsHe("x")
 for f, args in [(m.splitOf, (None, ",")), (m.startsHe, (None,))]:
     try:

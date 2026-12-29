@@ -4143,6 +4143,28 @@ proc capiCall(e: var Emitter; n: PNode; s: PSym; pattern: string): string =
     var d = n[1]
     while d.kind in {nkHiddenSubConv, nkHiddenStdConv, nkConv} and d.len == 2: d = d[1]
     if builtinOf(d.typ) == "dict": pattern = "__ntc_dict_getitem(#1, #2)"
+    elif (let k = unwrapArg(n[2]); k.kind in {nkIntLit .. nkInt64Lit} and k.intVal >= 0 and
+          k.intVal <= high(int32)):
+      # (`o[0]`, as of `a.shape`: a tuple's or a list's item at once)
+      return e.objTmp("__ntc_getitem_k(" & e.obj(n[1]) & ", " & $unwrapArg(n[2]).intVal & ", " &
+        e.obj(n[2]) & ")", n)
+  if s.name.s == "[]=" and n.len == 4 and pattern == "PyObject_SetItem(#1, #2, #3)":
+    var d = n[1]
+    while d.kind in {nkHiddenSubConv, nkHiddenStdConv, nkConv} and d.len == 2: d = d[1]
+    let k = unwrapArg(n[2])
+    if builtinOf(d.typ) == "dict":
+      # (`d[k] = v` of a dict: its own store, as Cython's of a typed one)
+      pattern = "__ntc_dict_setitem(#1, #2, #3)"
+    elif builtinOf(d.typ) == "list" and k.typ != nil and not isPy(k.typ) and
+        k.typ.skipTypes(abstractRange + {tyGenericInst, tyAlias}).kind in
+          {tyInt .. tyInt64, tyUInt8 .. tyUInt32}:
+      # (`xs[i] = v` of a list, `i` a C integer: the list's own store, and
+      # no int made of `i`)
+      # (`^1`: Python's -1)
+      let at = if isBackwards(k): "-(Py_ssize_t)(" & e.expr(backwardsOf(k)) & ")"
+               else: "(Py_ssize_t)(" & e.expr(k) & ")"
+      e.chk("__ntc_list_setitem(" & e.obj(n[1]) & ", " & at & ", " & e.obj(n[3]) & ") < 0", n)
+      return ""
   var code = ""
   var i = 0
   while i < pattern.len:
@@ -5171,8 +5193,14 @@ proc preludeCall(e: var Emitter; n: PNode; s: PSym): string =
         let x = unwrapArg(items[0][1])
         let k = if x.typ == nil or isPy(x.typ): tyNone
                 else: x.typ.skipTypes(abstractRange + {tyGenericInst, tyAlias}).kind
-        let ints = {tyInt .. tyInt64, tyUInt .. tyUInt64}
-        case typeToString(n.typ.skipTypes({tyAlias, tyGenericInst}))
+        # (a C enum's value is its number)
+        let ints = {tyInt .. tyInt64, tyUInt .. tyUInt64, tyEnum}
+        let tn = typeToString(n.typ.skipTypes({tyAlias, tyGenericInst}))
+        # (of an object, by the class itself: what Python's own call of the
+        # class with the one argument does)
+        let ofObj = k == tyNone and v[1].kind == nkSym and
+          v[1].sym.name.s == tn & "PyClass" and fromPrelude(v[1].sym)
+        case tn
         of "PyBool":
           if k in ints + {tyFloat .. tyFloat64, tyBool, tyChar}:
             # (`True` or `False` themselves, no reference taken: what reads
@@ -5180,18 +5208,21 @@ proc preludeCall(e: var Emitter; n: PNode; s: PSym): string =
             let t = e.cVar("int")
             e.ln t & " = (" & e.expr(x) & ") != 0;"
             return boolObj(t)
+          if ofObj: return boolObj(e.truthOf(x))
         of "PyInt":
           if k in ints: return e.objTmp(e.box(x.typ, e.expr(x), n), n)
           if k == tyBool:   # (`int(True)` is 1, an int)
             return e.objTmp("PyLong_FromLong((long)(" & e.expr(x) & "))", n)
+          if ofObj: return e.objTmp("PyNumber_Long(" & e.pyValue(items[0][1]) & ")", n)
         of "PyFloat":
           if k in ints + {tyFloat .. tyFloat64}:
             return e.objTmp("PyFloat_FromDouble((double)(" & e.expr(x) & "))", n)
+          if ofObj: return e.objTmp("PyNumber_Float(" & e.pyValue(items[0][1]) & ")", n)
+        of "PyStr":
+          if ofObj: return e.objTmp("PyObject_Str(" & e.pyValue(items[0][1]) & ")", n)
         of "PyList", "PyTuple", "PySet":
           # (`list(o)`, `tuple(o)`, `set(o)` of an object: C's, as Cython's)
-          let tn = typeToString(n.typ.skipTypes({tyAlias, tyGenericInst}))
-          if k == tyNone and v[1].kind == nkSym and v[1].sym.name.s == tn & "PyClass" and
-              fromPrelude(v[1].sym):
+          if ofObj:
             let f = case tn
                     of "PyList": "PySequence_List("
                     of "PyTuple": "PySequence_Tuple("
@@ -5254,11 +5285,27 @@ proc preludeCall(e: var Emitter; n: PNode; s: PSym): string =
       return ""
     if isPy(n[1].typ) and n.len >= 4:
       # (Python's `a[k] = v`, of a key or a tuple of keys)
+      var into = n[1]
+      while into.kind in {nkHiddenSubConv, nkHiddenStdConv, nkConv} and into.len == 2:
+        into = into[1]
+      let kind = builtinOf(into.typ)
+      if kind == "list" and n.len == 4 and (let k = unwrapArg(n[2]); k.typ != nil and
+          not isBackwards(k) and not isPy(k.typ) and k.typ.skipTypes(abstractRange + {tyGenericInst, tyAlias}).kind in
+            {tyInt .. tyInt64, tyUInt8 .. tyUInt32}):
+        # (`xs[i] = v` of a list, `i` a C integer: the list's own store)
+        let at = e.expr(unwrapArg(n[2]))
+        let r = e.cVar("int")
+        e.ln r & " = __ntc_list_setitem(" & e.obj(n[1]) & ", (Py_ssize_t)(" & at & "), " &
+          e.obj(n[^1]) & ");"
+        e.chk(r & " < 0", n)
+        return ""
       var keys: seq[string]
       for i in 2 ..< n.len - 1: keys.add e.indexKey(n[i])
       let key = if keys.len == 1: keys[0] else: e.packTuple(keys, n)
       let r = e.cVar("int")
-      e.ln r & " = PyObject_SetItem(" & e.obj(n[1]) & ", " & key & ", " & e.obj(n[^1]) & ");"
+      # (`d[k] = v` of a dict: its own store, as Cython's of a typed one)
+      e.ln r & (if kind == "dict": " = __ntc_dict_setitem(" else: " = PyObject_SetItem(") &
+        e.obj(n[1]) & ", " & key & ", " & e.obj(n[^1]) & ");"
       e.chk(r & " < 0", n)
       return ""
     e.fail(n, "prelude.nim's `[]=` of a `" & typeToString(n[1].typ) & "` has no C yet")
