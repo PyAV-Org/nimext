@@ -1,6 +1,6 @@
 ## Another module's procs, called as C functions, and its classes: their
 ## fields and methods, and a subclass of one here.
-from mods_base import Counter, twice, label, mustBePositive, reset, limit, registry, Sealed, history, Span, span, widened, corners
+from mods_base import Counter, twice, label, mustBePositive, reset, limit, registry, Sealed, history, Span, span, widened, corners, Seed
 
 type Stepper* = ref object of Counter
   step*: cint
@@ -94,3 +94,21 @@ proc applyC(f: proc (x: cint): cint {.cdecl.}; x: cint): cint = f(x)
 proc handedOn*(x: int): int {.def.} =
   let h = mb.nextOf
   applyNim(mb.nextOf, x) * 10000 + h(x) * 100 + applyC(mb.nextC, cint(x))
+
+# `C(args)` of a class, the run's: its `=cinit`s and `=init` as C calls
+# them, another module's too, of the arguments as C has them
+type Sprout* = ref object of Seed
+  grown* {.public.}: cint
+
+proc `=cinit`(self: Sprout; n: cint; tag: PyStr) =
+  self.seen.append("sprout")
+
+proc `=init`(self: Sprout; n: cint; tag: PyStr) =
+  self.grown = n * 2
+  self.seen.append("init")
+
+proc seedOf*(n: cint): Seed {.def.} = Seed(n, "s")
+proc sproutOf*(n: cint; tag: PyStr): Sprout {.def.} = Sprout(n, tag)
+proc sproutAny*(n, tag: PyObject): Sprout {.def.} = Sprout(n, tag)
+proc sproutLit*(): Sprout {.def.} = Sprout(7, "lit")
+proc sproutWide*(n: int64): Sprout {.def.} = Sprout(n, "wide")

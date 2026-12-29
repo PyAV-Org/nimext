@@ -4392,6 +4392,118 @@ proc classMethodCall(e: var Emitter; n: PNode; c: ClassInfo): string =
   elif isPy(ret): r
   else: e.box(ret, r, n)
 
+proc directNew(e: var Emitter; n, call: PNode): string =
+  ## `C(args)` of a class of the run's, by the class's own name and of
+  ## positional arguments alone, one for each parameter: the object made,
+  ## and each `=cinit` of its bases' and its own, then its `=init`, called
+  ## as C calls them, of the arguments as C has them (no tuple of them, no
+  ## object of a C value whose parameter is C's too). Or "", where the
+  ## class's call does it: a keyword's, a default's, `*args`.
+  let c = e.classOfType(n.typ)
+  if c == nil or call[1].kind != nkSym or call[1].sym.name.s != c.name & "PyClass":
+    return ""
+  if c.pythonCannotMake: return ""
+  let items = bracketItems(call[2])
+  for it in items:
+    if preludeName(it) != "pyArg": return ""
+  const scalars = {tyBool, tyChar, tyInt .. tyInt64, tyUInt .. tyUInt64,
+    tyFloat .. tyFloat64, tyEnum}
+  proc kindC(t: PType): TTypeKind =
+    t.skipTypes(abstractRange + {tyGenericInst, tyAlias, tyVar, tySink}).kind
+  # what takes the arguments: each `=cinit` that has parameters, a base's
+  # first, then the `=init` that Python would find
+  var takers: seq[PSym]
+  var chain: seq[ClassInfo]
+  var b = c
+  while b != nil:
+    chain.insert(b, 0)
+    b = b.base
+  var initOf: PSym = nil
+  for k in chain:
+    if k.cinit != nil:
+      if kwargsCinit(k.cinit): return ""
+      takers.add k.cinit
+    if k.init != nil: initOf = k.init
+  if initOf != nil: takers.add initOf
+  var args: seq[PNode]
+  for it in items:
+    var a = unwrapArg(it[1])
+    while preludeName(a) in ["toPy", "pyArg"] and a.len == 2: a = unwrapArg(a[1])
+    if a.typ == nil: return ""
+    if not isPy(a.typ) and kindC(a.typ) notin scalars: return ""
+    args.add a
+  for f in takers:
+    let ps = f.typ.n
+    if f.name.s == "=cinit" and ps.len == 2: continue   # (`self` alone)
+    if ps.len - 2 != args.len: return ""
+    for j in 2 ..< ps.len:
+      let t = ps[j].typ
+      if isMarker(t) or t.kind == tyVarargs or typeToString(t) == "PyKwargs": return ""
+      if e.refBoxed(t): return ""
+      if not isPy(t) and kindC(t) notin scalars: return ""
+  # the arguments, each read once, before the object is made
+  var cvals, objs: seq[string]
+  var done: Table[string, string]   # (an argument as a parameter's type, once)
+  for a in args:
+    if isPy(a.typ):
+      cvals.add ""
+      objs.add e.obj(a)
+    elif a.kind in {nkIntLit .. nkInt64Lit, nkFloatLit .. nkFloat64Lit}:
+      cvals.add e.expr(a)   # (a literal: itself, and its object a constant)
+      objs.add ""
+    else:
+      let t = e.cVar(e.cType(a.typ, n))
+      e.ln t & " = " & e.expr(a) & ";"
+      cvals.add t
+      objs.add ""
+  let o = e.objTmp("__ntc_nim_new(" & e.classObj(n.typ, n) & ")", n)
+  for f in takers:
+    let ps = f.typ.n
+    var given = @[o]
+    if not (f.name.s == "=cinit" and ps.len == 2):
+      for j in 2 ..< ps.len:
+        let t = ps[j].typ
+        let i = j - 2
+        let same = not isPy(t) and cvals[i].len > 0 and
+          t.skipTypes({tyGenericInst, tyAlias}).kind != tyRange and
+          args[i].typ.skipTypes({tyGenericInst, tyAlias}).kind != tyRange and
+          e.cType(t, n) == e.cType(args[i].typ, n)
+        if same:
+          given.add cvals[i]
+          continue
+        let a = args[i]
+        if a.kind in {nkIntLit .. nkInt64Lit} and
+            kindC(t) in {tyInt .. tyInt64, tyUInt .. tyUInt64} and
+            t.skipTypes({tyGenericInst, tyAlias}).kind != tyRange and
+            a.intVal >= firstOrd(e.conf, t) and a.intVal <= lastOrd(e.conf, t):
+          # (a literal that the parameter's type holds: C's, of that type)
+          given.add e.castTo(t, $a.intVal, n)
+          continue
+        # (as an object, which Python's call would pass: made once)
+        if objs[i].len == 0:
+          objs[i] = if a.kind in {nkIntLit .. nkInt64Lit, nkFloatLit .. nkFloat64Lit}: e.obj(a)
+                    else: e.objTmp(e.box(a.typ, cvals[i], n), n)
+        if isPy(t):
+          let (tp, exact) = e.typeTest(t)
+          if tp.len > 0:
+            let d = ps[j].sym.ast
+            let noneOk = e.orNoneParam(f, ps[j].sym.name.s) or
+              d != nil and d.kind == nkNilLit
+            let key = $i & " " & tp & " " & $exact & " " & $noneOk
+            if key notin done:
+              done[key] = ""
+              e.chk("__ntc_argtest(" & objs[i] & ", " & tp & ", " & $ord(exact) & ", " &
+                (if noneOk: "1" else: "0") & ", " & cstr(ps[j].sym.name.s) & ") < 0", n)
+          given.add objs[i]
+        else:
+          let key = $i & " " & typeToString(t)
+          if key notin done: done[key] = e.unboxed(t, objs[i], n)
+          given.add done[key]
+    let home = e.homeFile(f)
+    let fn = if home == e.ownFile: e.procName(f) else: e.importedProc(f, home)
+    e.chk(fn & "(" & given.join(", ") & ") < 0", n)
+  o
+
 const boolObjEnd = " ? Py_True : Py_False)"
 
 proc boolObj(c: string): string =
@@ -5232,6 +5344,9 @@ proc preludeCall(e: var Emitter; n: PNode; s: PSym): string =
     if preludeName(v) == "pyCall" and builtinOf(n.typ).len > 0 and
         bracketItems(v[2]).len == 0:
       return e.made(n)
+    if s.name.s == "pyMadeBy" and preludeName(v) == "pyCall":
+      let made = e.directNew(n, v)
+      if made.len > 0: return made
     e.expr(v)
   of "className", "classModule":
     e.objTmp("PyObject_GetAttr((PyObject *)Py_TYPE(" & e.obj(n[1]) & "), " &
@@ -11278,8 +11393,13 @@ proc prepare*(run: Run; conf: ConfigRef; module: PSym; symbols: seq[PSym];
     let c = e.methodClass(s)
     if c == nil: continue
     case s.name.s
-    of "=cinit": c.cinit = s
-    of "=init": c.init = s
+    # (which another module's `C(args)` calls: see `directNew`)
+    of "=cinit":
+      c.cinit = s
+      e.run.shared.incl s.id
+    of "=init":
+      c.init = s
+      e.run.shared.incl s.id
     of "xdestroy", "=destroy": c.destroy = s
     else: discard
   for s in symbols:

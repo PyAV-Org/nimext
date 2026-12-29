@@ -81,3 +81,18 @@ proc corners*(w, h: int): array[4, int] =
 # (procs that another module hands on as values)
 proc nextOf*(x: int): int = x + 1
 proc nextC*(x: cint): cint {.cdecl.} = x + 2
+
+# A class with a `=cinit`, which another module's `Seed(n, tag)` calls as
+# C calls it, and whose subclass there has its own.
+type Seed* = ref object of RootObj
+  n* {.public.}: cint
+  tag* {.public.}: PyStr
+  seen* {.public.}: PyList
+
+proc `=cinit`(self: Seed; n: cint; tag: PyStr) =
+  if n < 0: raise newException(ValueError, "a seed below zero")
+  self.n = n
+  self.tag = tag
+  self.seen = PyList()
+  self.seen.append("seed")
+

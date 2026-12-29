@@ -53,4 +53,24 @@ except TypeError:
 assert mods_use.area(3, 4) == 15
 assert mods_use.counterMade(4, "t") == (4, "t")
 assert mods_use.handedOn(1) == 20203
+s = mods_use.seedOf(3)
+assert type(s) is mods_base.Seed and (s.n, s.tag, s.seen) == (3, "s", ["seed"])
+for make, args in ((mods_use.sproutOf, (4, "t")), (mods_use.sproutAny, (4, "t")),
+                   (mods_use.Sprout, (4, "t"))):
+    p = make(*args)
+    assert type(p) is mods_use.Sprout, make
+    assert (p.n, p.tag, p.grown, p.seen) == (4, "t", 8, ["seed", "sprout", "init"]), make
+p = mods_use.sproutLit()
+assert (p.n, p.tag, p.grown) == (7, "lit", 14)
+assert mods_use.sproutWide(9).grown == 18
+for call, args, exc in ((mods_use.seedOf, (-1,), ValueError), (mods_use.sproutOf, (-1, "t"), ValueError),
+                        (mods_use.sproutAny, ("x", "t"), TypeError), (mods_use.sproutAny, (1, 2), TypeError),
+                        (mods_use.sproutAny, (1, None), TypeError), (mods_use.sproutWide, (2 ** 40,), OverflowError)):
+    try:
+        call(*args)
+    except exc:
+        pass
+    else:
+        raise AssertionError((call, args))
+gc.collect()
 print("mods_use: all checks passed")
