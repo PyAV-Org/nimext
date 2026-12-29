@@ -2015,7 +2015,7 @@ proc valueEdits(m: Module; classes, finals: HashSet[string]): seq[Edit] =
         if n.len > 1: walk(n[1], false)
       of "newException", "sizeof", "default", "typeof":
         if head == "sizeof" and textAt(n[0], "sizeof("):
-          # C's `sizeof` is a `size_t` (see `pySizeof` in prelude.nim).
+          # (kept a call, for C's own `sizeof`: see `pySizeof` in prelude.nim)
           edits.add (lineOf(n[0]), colOf(n[0]) - 1, 6, "pySizeof")
         if n.len > 1: walk(n[1], true)
         for i in 2 ..< n.len: walk(n[i], false)

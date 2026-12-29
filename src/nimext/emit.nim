@@ -3719,7 +3719,8 @@ proc magicCall(e: var Emitter; n: PNode; m: TMagic): string =
     else: "(" & arg(1) & " == NULL)"
   of mSizeOf:
     let t = n[1].typ.skipTypes({tyTypeDesc})
-    "sizeof(" & e.decl(t, "", n).strip & ")"
+    # (an `int`, Nim's: signed, where C's is not)
+    "((Py_ssize_t)sizeof(" & e.decl(t, "", n).strip & "))"
   of mOrd, mChr:
     if n[0].sym.magic == mOrd and e.ucs4(n[1]):
       e.castTo(n.typ, arg(1), n)   # (of a str's character: its code point, Python's `ord`)
@@ -5764,7 +5765,8 @@ proc preludeCall(e: var Emitter; n: PNode; s: PSym): string =
   of "pyBox": e.obj(n[1])
   of "pySizeOf":
     let t = n[1].typ.skipTypes({tyTypeDesc})
-    "sizeof(" & e.decl(t, "", n).strip & ")"
+    # (an `int`, Nim's: signed, where C's is not)
+    "((Py_ssize_t)sizeof(" & e.decl(t, "", n).strip & "))"
   of "shl", "shr", "xor", "div", "mod", "*", "+", "-", "/":
     if n.len == 3 and (isPy(n[1].typ) or isPy(n[2].typ) or isPy(n.typ)):
       # (of an object, or making one, `[0] * n`: Python's operator)

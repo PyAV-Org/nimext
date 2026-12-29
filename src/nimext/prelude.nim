@@ -912,32 +912,12 @@ proc `=@=`*[A, B](a: A; b: B): bool {.capi: "(#1 == #2)", raises: [].} = discard
   ## Python's `a is b`, which the checker writes so: of any two values.
 proc `!@=`*[A, B](a: A; b: B): bool {.capi: "(#1 != #2)", raises: [].} = discard   ## `a is not b`
 let NotImplemented*: PyObject = nil
-# C's `sizeof` is a `size_t`, a constant that goes where any integer does
-# (`malloc(n * sizeof(T))`, `let n: cint = 9 * sizeof(int32)`): what is
-# counted in it is a size too. The checker writes `sizeof` as `pySizeof`.
-type PySize* = distinct int
-converter sizeInt*(x: PySize): int = discard
-converter sizeUint*(x: PySize): uint = discard
-converter sizeInt8*(x: PySize): int8 = discard
-converter sizeInt16*(x: PySize): int16 = discard
-converter sizeInt32*(x: PySize): int32 = discard
-converter sizeInt64*(x: PySize): int64 = discard
-converter sizeUint8*(x: PySize): uint8 = discard
-converter sizeUint16*(x: PySize): uint16 = discard
-converter sizeUint32*(x: PySize): uint32 = discard
-converter sizeUint64*(x: PySize): uint64 = discard
-template pySizeOps(op: untyped) =
-  proc op*(a: SomeInteger; b: PySize): PySize = discard
-  proc op*(a: PySize; b: SomeInteger): PySize = discard
-  proc op*(a, b: PySize): PySize = discard
-pySizeOps(`*`)
-pySizeOps(`+`)
-pySizeOps(`-`)
-pySizeOps(`div`)
-pySizeOps(`mod`)
-proc pySizeOf*(T: typedesc): PySize = discard   ## `sizeof(T)`
-proc pySizeOf*[V](x: V): PySize = discard   ## `sizeof(x)`
-template pySizeof*(x: untyped): PySize = pySizeOf(x)
+# `sizeof` is Nim's: an `int`, and a constant where one is wanted (`const n
+# = sizeof(T)`, an array's length). The checker writes it as `pySizeof`, a
+# call that Nim does not fold where the program runs, for the C to say
+# `sizeof` of the type as C lays it out.
+proc pySizeOf*(T: typedesc): int = sizeof(T)   ## `sizeof(T)`
+template pySizeof*(x: untyped): int = pySizeOf(typeof(x))
 
 const nimextSole* = 0   ## (see `soleMark` in the checker)
 type PyEmptyList* = object
@@ -2021,8 +2001,8 @@ iterator range*[T: SomeInteger](stop: T): T = discard
 iterator range*[T: SomeInteger](start, stop: T; step: T = 1): T = discard
 proc range*(stop: SomeInteger): PyObject {.capiBuiltin: "range".} = discard
   ## (as a value)
-proc range*(start: SomeInteger; stop: SomeInteger | PySize;
-            step: SomeInteger = 1): PyObject {.capiBuiltin: "range".} = discard
+proc range*[A, B: SomeInteger](start: A; stop: B;
+            step: A = 1): PyObject {.capiBuiltin: "range".} = discard
 iterator items*[T](a: PyListOf[T] | PySetOf[T] | PyTupleOf[T]): T = discard
 proc `[]`*[T](a: PyListOf[T] | PyTupleOf[T]; i: int): T = discard
 proc `[]`*[T](a: PyListOf[T] | PyTupleOf[T]; i: BackwardsIndex): T = discard

@@ -1,0 +1,4 @@
+sizeof_int.nim(5, 23) Error: type mismatch: got 'int' for '9 * pySizeOf(int32)' but expected 'cint = int32'
+sizeof_int.nim(6, 17) Error: type mismatch
+sizeof_int.nim(6, 17) Error: expression '' has no type (or is ambiguous)
+sizeof_int.nim(6, 7) Error: 'let' symbol requires an initialization
