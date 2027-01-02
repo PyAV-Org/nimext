@@ -132,3 +132,18 @@ proc sizeTruths*(l: PyList; t: PyTuple; d: PyDict; b: PyBytes; n: OrNone[PyDict]
   result.append(if d: 1 else: 0)
   result.append(if b: 1 else: 0)
   result.append(if n: 1 else: 0)
+
+# ``C.`=new`(C, args)``: the object and its `=cinit`s as C calls them, and
+# no `=init`
+proc sproutNew*(n: cint; tag: PyStr): Sprout {.def.} = Sprout.`=new`(Sprout, n, tag)
+proc hardNew*(w: cint): Hard {.def.} = Hard.`=new`(Hard, w, "h")
+# `xs[i]` of a list or a tuple of a class, `i` a C integer: its own item
+type Rack* = ref object of RootObj
+  seeds* {.public.}: PyListOf[Seed]
+proc `=cinit`(self: Rack) =
+  self.seeds = []
+proc put*(self: Rack; s: Seed) {.def.} = self.seeds.append(s)
+proc at*(self: Rack; i: cint): Seed {.def.} = self.seeds[i]
+proc last*(self: Rack): Seed {.def.} = self.seeds[^1]
+proc tagAt*(self: Rack; i: uint32): PyStr {.def.} = self.seeds[i].tag
+proc pick*(t: PyTuple; i: cint): PyObject {.def.} = t[i]

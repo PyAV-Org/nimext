@@ -83,4 +83,28 @@ assert mods_use.optedOf(1)[0] == (1, 7, True, "dflt", None, 3)
 assert mods_use.sizeTruths([], (), {}, b"", None) == [0, 0, 0, 0, 0]
 assert mods_use.sizeTruths([0], (0,), {0: 0}, b"\0", {}) == [1, 1, 1, 1, 0]
 assert mods_use.sizeTruths([0], (0,), {0: 0}, b"\0", {1: 1}) == [1, 1, 1, 1, 1]
+p = mods_use.sproutNew(4, "t")
+q = mods_use.Sprout.__new__(mods_use.Sprout, 4, "t")
+assert type(p) is mods_use.Sprout and (p.n, p.tag, p.grown, p.seen) == (q.n, q.tag, q.grown, q.seen)
+assert (p.n, p.tag, p.grown, p.seen) == (4, "t", 0, ["seed", "sprout"])
+assert mods_use.hardNew(3).w == 4
+try:
+    mods_use.sproutNew(-1, "t")
+except ValueError:
+    pass
+else:
+    raise AssertionError("a seed below zero")
+r = mods_use.Rack()
+a, b = mods_use.seedOf(1), mods_use.seedOf(2)
+r.put(a); r.put(b)
+assert r.at(0) is a and r.at(1) is b and r.at(-1) is b and r.tagAt(1) == "s"
+assert r.last() is b
+assert mods_use.pick((5, 6), 1) == 6 and mods_use.pick((5, 6), -2) == 5
+for call, args in ((r.at, (2,)), (r.at, (-3,)), (r.tagAt, (9,)), (mods_use.pick, ((5,), 1))):
+    try:
+        call(*args)
+    except IndexError:
+        pass
+    else:
+        raise AssertionError((call, args))
 print("mods_use: all checks passed")

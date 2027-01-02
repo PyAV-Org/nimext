@@ -4166,6 +4166,13 @@ proc capiCall(e: var Emitter; n: PNode; s: PSym; pattern: string): string =
     var d = n[1]
     while d.kind in {nkHiddenSubConv, nkHiddenStdConv, nkConv} and d.len == 2: d = d[1]
     if builtinOf(d.typ) == "dict": pattern = "__ntc_dict_getitem(#1, #2)"
+    elif builtinOf(d.typ) in ["list", "tuple"] and
+        (let k = unwrapArg(n[2]); k.kind notin {nkIntLit .. nkInt64Lit}) and
+        (let i = e.itemIndex(unwrapArg(n[2])); i.len > 0):
+      # (`xs[i]` of a list or a tuple, `i` a C integer or `^k`: its own
+      # item, and no int made of `i`)
+      return e.objTmp("__ntc_getitem_n(" & e.obj(n[1]) & ", " & e.itemIndex(unwrapArg(n[2])) &
+        ")", n)
     elif (let k = unwrapArg(n[2]); k.kind in {nkIntLit .. nkInt64Lit} and k.intVal >= 0 and
           k.intVal <= high(int32)):
       # (`o[0]`, as of `a.shape`: a tuple's or a list's item at once)
@@ -4415,6 +4422,9 @@ proc classMethodCall(e: var Emitter; n: PNode; c: ClassInfo): string =
   elif isPy(ret): r
   else: e.box(ret, r, n)
 
+proc directMake(e: var Emitter; n: PNode; c: ClassInfo; typeObj: string; items: seq[PNode];
+                withInit: bool): string
+
 proc defaultArg(e: var Emitter; p: PSym; n: PNode): string =
   ## A parameter's default, where it is a literal, as C passes it (an
   ## object's a constant, the module's); else "".
@@ -4457,10 +4467,16 @@ proc directNew(e: var Emitter; n, call: PNode): string =
   let c = e.classOfType(n.typ)
   if c == nil or call[1].kind != nkSym or call[1].sym.name.s != c.name & "PyClass":
     return ""
-  if c.pythonCannotMake: return ""
   let items = bracketItems(call[2])
   for it in items:
     if preludeName(it) != "pyArg": return ""
+  e.directMake(n, c, "", items, true)
+
+proc directMake(e: var Emitter; n: PNode; c: ClassInfo; typeObj: string; items: seq[PNode];
+                withInit: bool): string =
+  ## `directNew`'s object, of the class `c` (`typeObj` its type, or "" for
+  ## `n`'s own); without its `=init` it is ``C.`=new`(C, args)``'s.
+  if c.pythonCannotMake: return ""
   const scalars = {tyBool, tyChar, tyInt .. tyInt64, tyUInt .. tyUInt64,
     tyFloat .. tyFloat64, tyEnum}
   proc kindC(t: PType): TTypeKind =
@@ -4477,7 +4493,7 @@ proc directNew(e: var Emitter; n, call: PNode): string =
   for k in chain:
     if k.cinit != nil: takers.add k.cinit
     if k.init != nil: initOf = k.init
-  if initOf != nil: takers.add initOf
+  if initOf != nil and withInit: takers.add initOf
   var args: seq[PNode]
   for it in items:
     var a = unwrapArg(it[1])
@@ -4512,7 +4528,8 @@ proc directNew(e: var Emitter; n, call: PNode): string =
       e.ln t & " = " & e.expr(a) & ";"
       cvals.add t
       objs.add ""
-  let o = e.objTmp("__ntc_nim_new(" & e.classObj(n.typ, n) & ")", n)
+  let o = e.objTmp("__ntc_nim_new(" &
+    (if typeObj.len > 0: typeObj else: e.classObj(n.typ, n)) & ")", n)
   for f in takers:
     let ps = f.typ.n
     var given = @[o]
@@ -4698,6 +4715,9 @@ proc newCall(e: var Emitter; n: PNode; c: ClassInfo): string =
     if preludeName(it) != "pyArg": return ""   # (a keyword's, `*args`)
   if e.classValue(unwrapArg(items[0][1]).typ) != c: return ""
   let t = e.obj(n[1])
+  # (made as C makes it, by its `=cinit`s: see `directNew`)
+  let made = e.directMake(n, c, t, items[1 .. ^1], false)
+  if made.len > 0: return made
   var rest: seq[string]
   for it in items[1 .. ^1]: rest.add e.obj(unwrapArg(it[1]))
   let a = if rest.len == 0: "__ntc_empty_tuple"
@@ -5733,6 +5753,14 @@ proc preludeCall(e: var Emitter; n: PNode; s: PSym): string =
     if n.len == 3 and isPy(n[1].typ) and isPy(n.typ):
       let r = e.cSlice(n[1], n[2])
       if r.len > 0: return r
+    if n.len == 3 and builtinOf(n[1].typ) in ["list", "tuple"]:
+      let i = e.itemIndex(n[2])
+      if i.len > 0:
+        # (`xs[i]` of a list or a tuple, `i` a C integer or `^k`: its own
+        # item, and no int made of `i`)
+        let r = e.objTmp("__ntc_getitem_n(" & e.obj(n[1]) & ", " & i & ")", n)
+        if isPy(n.typ): return r
+        return e.unboxed(n.typ, r, n)
     if isPy(n[1].typ) and n.len >= 3:
       # (Python's `a[k]`, of a key or a tuple of keys, a slice's as Python's)
       var keys: seq[string]
@@ -6256,7 +6284,17 @@ proc callProc(e: var Emitter; n: PNode; s: PSym): string =
       return e.strAt(n[1], n[2], n)
     if s.name.s == "[]" and n.len == 3 and isPy(n[1].typ):
       # (of a `def` proc's `*args`, a tuple: Python's)
-      let r = e.objTmp("PyObject_GetItem(" & e.obj(n[1]) & ", " & e.indexKey(n[2]) & ")", n)
+      let at = unwrapArg(n[2])
+      let r =
+        if builtinOf(n[1].typ) in ["list", "tuple"] and at.typ != nil and not isPy(at.typ) and
+            not isBackwards(at) and
+            at.typ.skipTypes(abstractRange + {tyGenericInst, tyAlias}).kind in
+              {tyInt .. tyInt64, tyUInt8 .. tyUInt32}:
+          # (`xs[i]` of a list or a tuple, `i` a C integer: its own item, and
+          # no int made of `i`)
+          e.objTmp("__ntc_getitem_n(" & e.obj(n[1]) & ", (Py_ssize_t)(" & e.expr(at) & "))", n)
+        else:
+          e.objTmp("PyObject_GetItem(" & e.obj(n[1]) & ", " & e.indexKey(n[2]) & ")", n)
       if isPy(n.typ): return r
       return e.unboxed(n.typ, r, n)   # (a slice of it: a seq, of its items)
     if s.name.s == "contains" and n.len == 3 and not isPy(n[2].typ):

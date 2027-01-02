@@ -125,7 +125,6 @@ template annotation*(doc: string) {.pragma.}   ## class attribute annotation
 template decorator*(d: untyped) {.pragma.}     ## any other `@decorator`
 template exceptval*(v: untyped) {.pragma.}     ## `except v`
 template exceptvalCheck*(v: untyped) {.pragma.} ## `except? v`
-template binding*() {.pragma.}       ## `@cython.binding(True)`
 template anonymous*() {.pragma.}     ## anonymous extern enum
 template incompleteEnum*() {.pragma.} ## extern enum with no listed values
 template ctypedef*() {.pragma.}      ## `ctypedef struct` (not `cdef struct`)
@@ -2005,6 +2004,9 @@ proc range*[A, B: SomeInteger](start: A; stop: B;
             step: A = 1): PyObject {.capiBuiltin: "range".} = discard
 iterator items*[T](a: PyListOf[T] | PySetOf[T] | PyTupleOf[T]): T = discard
 proc `[]`*[T](a: PyListOf[T] | PyTupleOf[T]; i: int): T = discard
+proc `[]`*[T; I: int8 | int16 | int32 | int64 | uint8 | uint16 | uint32](
+    a: PyListOf[T] | PyTupleOf[T]; i: I): T = discard
+  ## (by a C integer that is no `int`: its item too, not an object's)
 proc `[]`*[T](a: PyListOf[T] | PyTupleOf[T]; i: BackwardsIndex): T = discard
   ## (each exact, or a `PyListOf` taken for a `str` would win, and its item
   ## be a `char`)
