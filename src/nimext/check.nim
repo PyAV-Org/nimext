@@ -633,52 +633,6 @@ proc renameEdits(tree: PNode; lines: seq[string]; name, suffix: string):
 proc closing(lines: seq[string]; line, col: int): (int, int)
 proc firstPos(n: PNode; at: var (int, int))
 
-proc cDeclType(decl: string): string =
-  ## C's declaration of a type, as `cython.typedef` takes it, to Nim:
-  ## `int (*f)(void *opaque, int n)` is `proc (a0: pointer; a1: cint): cint
-  ## {.cdecl.}`, `unsigned int` is `cuint`.
-  const words = {"char": "cchar", "int": "cint", "unsigned": "cuint",
-    "unsigned int": "cuint", "long": "clong", "unsigned long": "culong",
-    "long long": "clonglong", "unsigned long long": "culonglong",
-    "short": "cshort", "unsigned short": "cushort", "unsigned char": "uint8",
-    "signed char": "int8", "float": "cfloat", "double": "cdouble",
-    "size_t": "csize_t"}.toTable
-  const keys = ["char", "int", "unsigned", "signed", "long", "short", "float",
-    "double", "void"]
-  proc one(text: string; named: bool): string =
-    var stars = text.count('*')
-    var parts: seq[string]
-    for w in text.replace("*", " ").splitWhitespace:
-      if w notin ["const", "struct", "volatile", "restrict"]: parts.add w
-    if named and parts.len > 1 and parts[^1] notin keys: parts.setLen parts.len - 1
-    var base = parts.join(" ")
-    if base == "void":
-      if stars == 0: return ""
-      base = "pointer"
-      dec stars
-    else:
-      base = words.getOrDefault(base, base)
-      # (to Nim a proc that gives a `ptr Const[T]` is not one that gives a
-      # `ptr T`)
-      if "const" in text.replace("*", " ").splitWhitespace:
-        base = "Const[" & base & "]"
-    "ptr ".repeat(stars) & base
-  let star = decl.find("(*")
-  if star < 0: return one(decl, false)
-  let close = decl.find(')', star)
-  let open = decl.find('(', max(close, 0))
-  let last = decl.rfind(')')
-  if close < 0 or open < 0 or last < open: return "pointer"
-  var params: seq[string]
-  let listed = decl[open + 1 ..< last].split(',')
-  for i, p in listed:
-    let t = one(p, true)
-    if t.len > 0: params.add "a" & $i & ": " & t
-  let ret = one(decl[0 ..< star], false)
-  "(proc (" & params.join("; ") & ")" & (if ret.len > 0: ": " & ret else: "") &
-    " {.cdecl" & (if "noexcept" in decl[last .. ^1]: ", raises: []" else: "") &
-    ".})"
-
 proc prepare(file, source: string): Module =
   result = Module(file: file, lines: source.splitLines,
     tree: parseNim(source, file).tree)
@@ -720,10 +674,9 @@ proc prepare(file, source: string): Module =
         section[0][^1][0][0].kind == nkIdent and
         section[0][^1][0][0].ident.s == "cython" and
         section[0][^1][0][1].kind == nkIdent and
-        section[0][^1][0][1].ident.s in ["struct", "union", "typedef"]:
-      # `let T = cython.struct(a = A, b = B)` and `cython.typedef("C's")`
-      # name a type: to Nim a tuple of those fields, and what C's
-      # declaration says.
+        section[0][^1][0][1].ident.s in ["struct", "union"]:
+      # `let T = cython.struct(a = A, b = B)` names a type: to Nim a tuple
+      # of those fields.
       let call = section[0][^1]
       let (l, c) = (lineOf(section), colOf(section) - 1)
       let word = if section.kind == nkLetSection: "let" else: "const"
@@ -735,11 +688,7 @@ proc prepare(file, source: string): Module =
         let open = cc + len("cython.") + call[0][1].ident.s.len
         let stop = if open < line.len and line[open] == '(':
                      closing(result.lines, l, open) else: (0, 0)
-        if call[0][1].ident.s == "typedef":
-          if stop[0] == l and call[1].kind in {nkStrLit .. nkTripleStrLit}:
-            result.edits.add (l, c, word.len, "type")
-            result.edits.add (l, cc, stop[1] + 1 - cc, cDeclType(call[1].strVal))
-        elif stop[0] == l:
+        if stop[0] == l:
           var colons: seq[Edit]
           for i in 1 ..< call.len:
             if call[i].kind != nkExprEqExpr or lineOf(call[i][1]) != l:

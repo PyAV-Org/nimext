@@ -152,7 +152,7 @@ type Named = object
   item_name: proc (arg0: pointer): ptr Const[cchar] {.cdecl, raises: [], nogil.}
 
 let held_t = cython.struct(owner = cython.pointer[Named], name = ptr cchar)
-let name_func = cython.typedef("const char *(*name_func)(void *) noexcept nogil")
+type name_func = proc (p: pointer): ptr Const[cchar] {.cdecl, raises: [], nogil.}
 
 proc held_name(raw: pointer): ptr cchar {.nogil, raises: [].} =
   let held: ptr held_t = cast[ptr held_t](raw)
